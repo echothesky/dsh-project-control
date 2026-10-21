@@ -6,11 +6,16 @@
 
 [English](https://github.com/echothesky/dsh-project-control/blob/main/README.md) | **简体中文**
 
-面向 [DeepSeek Harness](https://www.deepseek.com/harness/) 的持久项目记忆与模块化开发工作流。
+**面向 [DeepSeek Harness](https://www.deepseek.com/harness/) 的持久项目记忆与模块化开发工作流。**
 
-长会话会撞上上下文上限；压缩只留下通用摘要，真正推动工作的决策、约束和未决问题反而丢了；新会话从零开始；多个模块争抢同一个上下文窗口。
+`dsh-project-control` 是一个 Harness 插件：把长项目会话中最容易丢失的状态——决策及其理由、约束、契约、模块归属、下一步——以纯 Markdown/JSON 存在 `.dsh/` 下，**放在模型上下文之外**。每次请求前只注入一段精简简报；压缩结束时写交接，并在下一次请求注入 resume 简报。不做 embedding、不建向量库、不联网。
 
-`dsh-project-control` 把这些状态**放在模型上下文之外**——以纯文本文件的形式存进你的仓库——每次只把一个精简简报注入回去。
+### 它解决的痛点
+
+- **压缩会丢掉「为什么」**：自动摘要保留了大意，却丢掉推动工作的决策、约束和未决问题，模型只能重新推导，甚至自相矛盾。记忆库不受压缩影响。
+- **新会话从零开始**：新会话、队友或子代理要重新读仓库、重复问同样的问题。一段简报 + 关键词检索，几百 token 就能接上。
+- **多个模块抢一个窗口**：一个会话试图装下整个项目。模块卡 + 按 cwd 绑定，让每个会话只聚焦自己的模块，依赖契约只在相关模块出现。
+- **项目知识要么看不见，要么全量灌入**：把一切塞进 `AGENTS.md` 每轮都要付费，为几百条精选条目上完整 RAG 又不划算。这里用「小简报常驻 + 细节按需加载」：工具、关键词检索和生成的技能。
 
 ![dsh-project-control 架构图](https://github.com/echothesky/dsh-project-control/raw/main/docs/assets/overview.svg)
 

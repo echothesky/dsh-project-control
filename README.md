@@ -6,14 +6,30 @@
 
 **English** | [简体中文](https://github.com/echothesky/dsh-project-control/blob/main/README.zh-CN.md)
 
-Durable project memory and modular-development workflow for [DeepSeek Harness](https://www.deepseek.com/harness/).
+**Durable project memory and modular-development workflow for [DeepSeek Harness](https://www.deepseek.com/harness/).**
 
-Long sessions hit the context limit; compaction keeps a generic summary and drops
-the decisions, constraints and open questions that actually drive the work. New
-sessions start cold. Different modules compete for one context window.
+`dsh-project-control` is a Harness plugin that keeps the state a long project
+session cannot afford to lose — decisions and their rationale, constraints,
+contracts, module ownership, the next step — as plain Markdown/JSON under
+`.dsh/`, **outside** the model context. Before each request it injects only a
+compact brief; when a compaction ends it writes a handoff and injects a resume
+brief. No embeddings, no vector database, no network calls.
 
-`dsh-project-control` keeps that state **outside** the model context — as plain
-files in your repository — and injects back only a compact brief.
+### Pain points it solves
+
+- **Compaction loses the "why".** The automatic summary keeps the gist but drops
+  the decisions, constraints and open questions that drive the work, so the
+  agent re-derives them or contradicts them. This store survives compaction.
+- **New sessions start cold.** A fresh session — or a teammate, or a subagent —
+  re-reads the repository and asks the same questions. A one-request brief plus
+  keyword recall restores context in a few hundred tokens.
+- **Modules fight over one window.** One session tries to hold the whole project.
+  Module cards and cwd-based binding scope each session to its module, and
+  dependency contracts surface only where they matter.
+- **Project knowledge is invisible or all-or-nothing.** Putting everything into
+  `AGENTS.md` costs tokens on every request; a full RAG stack is overkill for a
+  few hundred curated entries. Here a small always-on brief is paired with
+  on-demand detail: tools, keyword recall, and generated skills.
 
 ![dsh-project-control overview](https://github.com/echothesky/dsh-project-control/raw/main/docs/assets/overview.svg)
 
