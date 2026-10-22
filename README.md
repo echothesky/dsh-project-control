@@ -166,6 +166,7 @@ review, diff, version and hand-edit:
 
 ## Documentation
 
+- [User guide](https://github.com/echothesky/dsh-project-control/blob/main/docs/USAGE.md) · [使用指南](https://github.com/echothesky/dsh-project-control/blob/main/docs/USAGE.zh-CN.md)
 - [Design notes](https://github.com/echothesky/dsh-project-control/blob/main/docs/dsh-project-design.md)
 - Verification records: [P0](https://github.com/echothesky/dsh-project-control/blob/main/docs/P0-verification.md),
   [P1](https://github.com/echothesky/dsh-project-control/blob/main/docs/P1-verification.md),

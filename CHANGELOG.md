@@ -8,6 +8,10 @@ All notable changes to this project are documented here.
 
 - Bilingual README: English (`README.md`) and 简体中文 (`README.zh-CN.md`), with a
   language switcher at the top of both files.
+- Detailed bilingual user guide: `docs/USAGE.md` (English) and
+  `docs/USAGE.zh-CN.md` (简体中文) — installation, concepts, tool/command
+  reference, panel, file formats, tuning, workflows, troubleshooting and best
+  practices.
 
 ## [0.2.0] - 2026-10-21
 

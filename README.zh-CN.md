@@ -118,6 +118,7 @@ dsh plugin --profile web add /绝对路径/dsh-project
 
 ## 文档
 
+- [使用指南](https://github.com/echothesky/dsh-project-control/blob/main/docs/USAGE.zh-CN.md) · [English guide](https://github.com/echothesky/dsh-project-control/blob/main/docs/USAGE.md)
 - [设计定稿](https://github.com/echothesky/dsh-project-control/blob/main/docs/dsh-project-design.md)
 - 验证记录：[P0](https://github.com/echothesky/dsh-project-control/blob/main/docs/P0-verification.md)、
   [P1](https://github.com/echothesky/dsh-project-control/blob/main/docs/P1-verification.md)、
