@@ -723,7 +723,7 @@ function projectSkill(project, modules, entries) {
     '- `.dsh/project/brief.notes.md`：人工置顶的目标 / 铁律',
     '- `.dsh/project/entries/<type>/`：条目',
     '- `.dsh/project/modules/`：模块卡',
-    '- `.dsh/project/handoff/latest.md`：最近交接',
+    '- `.dsh/project/handoff/sessions/<session>.md`：当前会话的交接快照',
     '',
   ]
   return { name: 'project-memory', text: lines.join('\n') }
@@ -954,7 +954,10 @@ async function buildBrief(project, config, binding = null) {
     }
   }
 
-  const globalActive = moduleId === null ? active : global(active)
+  // Unbound sessions in a modular project are integration sessions: they see
+  // project-level entries and the module map, not every module's memory.
+  // With no modules every entry is project-level, so global(active) === active.
+  const globalActive = global(active)
   const constraints = globalActive.filter((entry) => entry.type === 'constraint').slice(0, 5)
   if (constraints.length > 0) {
     blocks.push({
@@ -1060,6 +1063,8 @@ function renderInjection(brief, alreadyInjected) {
 
 const FILE_TOOLS = new Set(['read', 'write', 'edit'])
 const handoffMemory = new Map()
+const handoffJobs = new Map()
+const turnJobs = new Map()
 const HANDOFF_RECENT_MS = 24 * 60 * 60 * 1000
 
 function filePathFromArguments(raw) {
@@ -1141,11 +1146,18 @@ function readGoalObjective(ctx, agent) {
 
 function parseHandoff(text) {
   if (typeof text !== 'string' || text.length === 0) return null
-  const out = { generated: '', reason: '', nextStep: '', activeFiles: [] }
+  const out = { generated: '', reason: '', session: '', module: null, nextStep: '', activeFiles: [] }
   const generated = /^generated:\s*(.+)$/m.exec(text)
   if (generated !== null) out.generated = generated[1].trim()
   const reason = /^reason:\s*(.+)$/m.exec(text)
   if (reason !== null) out.reason = reason[1].trim()
+  const session = /^session:\s*(.+)$/m.exec(text)
+  if (session !== null) out.session = session[1].trim()
+  const module = /^module:\s*(.+)$/m.exec(text)
+  if (module !== null) {
+    const value = module[1].trim()
+    out.module = value.length > 0 && value !== 'null' ? value : null
+  }
   const next = /## 下一步\n([\s\S]*?)(?=\n## |$)/.exec(text)
   if (next !== null) out.nextStep = clip(next[1], 200)
   const files = /## 活跃文件\n([\s\S]*?)(?=\n## |$)/.exec(text)
@@ -1158,6 +1170,78 @@ function parseHandoff(text) {
   return out
 }
 
+/**
+ * Handoffs are per session. Module-bound sessions additionally mirror their
+ * latest snapshot into a module-scoped file so a new session in the same module
+ * can pick it up. The old globally shared `handoff/latest.md` is read only as a
+ * same-session legacy fallback; unrelated sessions can never claim it.
+ */
+function handoffKey(id) {
+  const text = String(id ?? '')
+  if (/^[A-Za-z0-9._-]{1,120}$/.test(text) && text !== '.' && text !== '..') return text
+  return `h-${createHash('sha256').update(text).digest('hex').slice(0, 32)}`
+}
+
+function sessionHandoffFile(projectDir, sessionId) {
+  return join(projectDir, 'handoff', 'sessions', `${handoffKey(sessionId)}.md`)
+}
+
+function moduleHandoffFile(projectDir, moduleId) {
+  return join(projectDir, 'handoff', 'modules', `${handoffKey(moduleId)}.md`)
+}
+
+function turnStateFile(projectDir, sessionId) {
+  return join(projectDir, 'handoff', 'sessions', `${handoffKey(sessionId)}.turns.json`)
+}
+
+async function readTurnCount(projectDir, sessionId) {
+  const text = await readOptional(turnStateFile(projectDir, sessionId))
+  if (text === null) return 0
+  try {
+    const parsed = JSON.parse(text)
+    return Number.isInteger(parsed?.turnsSinceHandoff) && parsed.turnsSinceHandoff >= 0
+      ? parsed.turnsSinceHandoff
+      : 0
+  } catch {
+    return 0
+  }
+}
+
+async function writeTurnCount(projectDir, sessionId, count) {
+  try {
+    await writeAtomicFile(
+      turnStateFile(projectDir, sessionId),
+      `${JSON.stringify({ schemaVersion: 1, session: sessionId, turnsSinceHandoff: count }, null, 2)}\n`,
+    )
+  } catch {
+    // Cadence persistence is best-effort; an in-memory count still works.
+  }
+}
+
+async function readHandoffFile(file, projectDir) {
+  const handoff = parseHandoff(await readOptional(file))
+  if (handoff === null) return null
+  handoff.path = relative(projectDir, file).split('\\').join('/')
+  handoff.displayPath = `${PROJECT_DIR}/${handoff.path}`
+  return handoff
+}
+
+async function readHandoffForSession(projectDir, sessionId, moduleId = null) {
+  const own = await readHandoffFile(sessionHandoffFile(projectDir, sessionId), projectDir)
+  if (own !== null && own.session === sessionId) return own
+
+  // v0.2 and earlier wrote one global latest.md. Honor it only for the exact
+  // session that produced it; otherwise it would leak unrelated task state.
+  const legacy = await readHandoffFile(join(projectDir, 'handoff', 'latest.md'), projectDir)
+  if (legacy !== null && legacy.session === sessionId) return legacy
+
+  if (moduleId !== null && moduleId !== undefined) {
+    const module = await readHandoffFile(moduleHandoffFile(projectDir, moduleId), projectDir)
+    if (module !== null && module.module === moduleId) return module
+  }
+  return null
+}
+
 function previousNextStep(handoff) {
   if (handoff === null || typeof handoff.nextStep !== 'string' || handoff.nextStep.length === 0) return ''
   if (handoff.nextStep === '（未设置）') return ''
@@ -1168,7 +1252,7 @@ function previousNextStep(handoff) {
 
 async function buildHandoff(ctx, project, brief, session, agent, options) {
   const activity = collectActivity(session, { cwd: options.cwd, projectRoot: project.root })
-  const previous = parseHandoff(await readOptional(join(project.dir, 'handoff', 'latest.md')))
+  const previous = await readHandoffForSession(project.dir, session.id, brief?.module ?? null)
   const notes = brief?.notes ?? ''
   const decisions = brief?.decisions ?? []
   const questions = brief?.questions ?? []
@@ -1236,13 +1320,23 @@ async function buildHandoff(ctx, project, brief, session, agent, options) {
   }
 }
 
-async function writeHandoff(projectDir, text) {
-  const dir = join(projectDir, 'handoff')
-  await mkdir(dir, { recursive: true })
-  const file = join(dir, 'latest.md')
+async function writeAtomicFile(file, text) {
+  await mkdir(dirname(file), { recursive: true })
   const temp = `${file}.${randomBytes(3).toString('hex')}.tmp`
   await writeFile(temp, text, 'utf8')
   await rename(temp, file)
+  return file
+}
+
+async function writeHandoff(projectDir, sessionId, moduleId, text) {
+  const file = await writeAtomicFile(sessionHandoffFile(projectDir, sessionId), text)
+  if (moduleId !== null && moduleId !== undefined) {
+    try {
+      await writeAtomicFile(moduleHandoffFile(projectDir, moduleId), text)
+    } catch {
+      // The session snapshot is canonical; a module mirror failure must not lose it.
+    }
+  }
   return file
 }
 
@@ -1255,12 +1349,20 @@ async function performHandoff(ctx, config, session, agent, options = {}) {
   const binding = await resolveBinding(ctx, session, target)
   const brief = await buildBrief(target, config, binding)
   const result = await buildHandoff(ctx, target, brief, session, agent, { ...options, cwd, projectRoot: project.root })
-  const file = await writeHandoff(project.dir, result.text)
-  handoffMemory.set(session.id, result.meta)
+  const moduleId = brief?.module ?? null
+  const file = await writeHandoff(project.dir, session.id, moduleId, result.text)
+  const relPath = relative(project.dir, file).split('\\').join('/')
+  handoffMemory.set(session.id, {
+    ...result.meta,
+    session: session.id,
+    path: relPath,
+    displayPath: `${PROJECT_DIR}/${relPath}`,
+  })
   stateFor(session).turnsSinceHandoff = 0
+  await writeTurnCount(project.dir, session.id, 0)
   return {
     ...result.meta,
-    path: relative(project.dir, file).split('\\').join('/'),
+    path: relPath,
   }
 }
 
@@ -1290,7 +1392,11 @@ function renderResume(brief, handoff, config) {
   if (breaking.length > 0) {
     blocks.push({ priority: 4, text: `契约变更：${breaking.map((item) => clip(item.title, 30)).join(' / ')}` })
   }
-  blocks.push({ priority: 9, text: '细节：project_recall("关键词") 或 read .dsh/project/handoff/latest.md' })
+  const handoffPath = handoff !== null && typeof handoff.displayPath === 'string' ? handoff.displayPath : ''
+  blocks.push({
+    priority: 9,
+    text: `细节：project_recall("关键词")${handoffPath.length > 0 ? ` 或 read ${handoffPath}` : ''}`,
+  })
   const body = assembleBrief(blocks, config.resumeBriefChars)
   const digest = digestOf(body)
   return `<system-reminder data-dsh-project="resume" data-digest="${digest}">\n（上下文已压缩）继续工作所需的项目状态：\n${escapeFrame(body)}\n</system-reminder>`
@@ -1353,7 +1459,7 @@ const sessionState = new WeakMap()
 function stateFor(session) {
   let state = sessionState.get(session)
   if (state === undefined) {
-    state = { digest: null, injected: false, pendingResume: false, turnsSinceHandoff: 0 }
+    state = { digest: null, injected: false, pendingResume: false, turnsSinceHandoff: null }
     sessionState.set(session, state)
   }
   return state
@@ -1437,8 +1543,11 @@ export function apply(ctx, rawConfig) {
 
       const state = stateFor(session)
       if (state.pendingResume === true) {
+        const pendingHandoff = handoffJobs.get(session.id)
+        if (pendingHandoff !== undefined) await pendingHandoff
         const handoff =
-          handoffMemory.get(session.id) ?? parseHandoff(await readOptional(join(project.dir, 'handoff', 'latest.md')))
+          handoffMemory.get(session.id) ??
+          (await readHandoffForSession(project.dir, session.id, brief.module))
         const resumeText = renderResume(brief, handoff, config)
         state.pendingResume = false
         state.digest = brief.digest
@@ -1533,7 +1642,7 @@ export function apply(ctx, rawConfig) {
             const entries = await readEntries(project.dir)
             const binding = await resolveBinding(ctx, session, project)
             const brief = await buildBrief(project, config, binding)
-            const handoff = parseHandoff(await readOptional(join(project.dir, 'handoff', 'latest.md')))
+            const handoff = await readHandoffForSession(project.dir, session.id, binding.module?.id ?? null)
             sendJson(res, 200, {
               ok: true,
               projectRoot: project.root,
@@ -1622,33 +1731,67 @@ export function apply(ctx, rawConfig) {
   })
 
   // ---- compaction / turn handoff ------------------------------------------
+  const scheduleHandoff = (session, agent, options, label) => {
+    const previous = handoffJobs.get(session.id) ?? Promise.resolve()
+    const job = previous
+      .catch(() => undefined)
+      .then(() => performHandoff(ctx, config, session, agent, options))
+      .catch((error) => {
+        try {
+          ctx.logger.warn(`dsh-project: ${label} handoff failed: %o`, error)
+        } catch {
+          // logging must never fail the event feed
+        }
+      })
+      .finally(() => {
+        if (handoffJobs.get(session.id) === job) handoffJobs.delete(session.id)
+      })
+    handoffJobs.set(session.id, job)
+    return job
+  }
+
   ctx.on('session/event', (session, event) => {
     try {
       if (event.type === 'compaction/end') {
         const state = stateFor(session)
         state.pendingResume = true
         state.turnsSinceHandoff = 0
-        void performHandoff(ctx, config, session, ctx.agents.get(session.id), { reason: 'compaction' }).catch((error) => {
+        void scheduleHandoff(session, ctx.agents.get(session.id), { reason: 'compaction' }, 'compaction')
+        return
+      }
+      if (event.type !== 'turn/end' || config.autoHandoff !== true) return
+      const previousTurn = turnJobs.get(session.id) ?? Promise.resolve()
+      const turnJob = previousTurn
+        .catch(() => undefined)
+        .then(async () => {
+          const state = stateFor(session)
+          const cwd = sessionCwd(ctx, session)
+          if (cwd === null) return
+          const project = await projectFor(cwd)
+          if (state.turnsSinceHandoff === null) {
+            state.turnsSinceHandoff = await readTurnCount(project.dir, session.id)
+          }
+          state.turnsSinceHandoff += 1
+          if (state.turnsSinceHandoff < config.handoffEveryTurns) {
+            await writeTurnCount(project.dir, session.id, state.turnsSinceHandoff)
+            return
+          }
+          state.turnsSinceHandoff = 0
+          await writeTurnCount(project.dir, session.id, 0)
+          await scheduleHandoff(session, ctx.agents.get(session.id), { reason: 'turns' }, 'periodic')
+        })
+        .catch((error) => {
           try {
-            ctx.logger.warn('dsh-project: compaction handoff failed: %o', error)
+            ctx.logger.warn('dsh-project: periodic handoff failed: %o', error)
           } catch {
             // logging must never fail the event feed
           }
         })
-        return
-      }
-      if (event.type !== 'turn/end' || config.autoHandoff !== true) return
-      const state = stateFor(session)
-      state.turnsSinceHandoff += 1
-      if (state.turnsSinceHandoff < config.handoffEveryTurns) return
-      state.turnsSinceHandoff = 0
-      void performHandoff(ctx, config, session, ctx.agents.get(session.id), { reason: 'turns' }).catch((error) => {
-        try {
-          ctx.logger.warn('dsh-project: periodic handoff failed: %o', error)
-        } catch {
-          // logging must never fail the event feed
-        }
-      })
+        .finally(() => {
+          if (turnJobs.get(session.id) === turnJob) turnJobs.delete(session.id)
+        })
+      turnJobs.set(session.id, turnJob)
+      return turnJob
     } catch (error) {
       try {
         ctx.logger.warn('dsh-project: handoff hook failed: %o', error)
@@ -1870,7 +2013,7 @@ export function apply(ctx, rawConfig) {
         const requestedModule = typeof args.module === 'string' ? args.module.trim() : undefined
         let moduleFilter
         if (requestedModule === undefined) {
-          moduleFilter = binding.module === null ? undefined : binding.module.id
+          moduleFilter = binding.module === null ? null : binding.module.id
         } else if (requestedModule === '*' || requestedModule === '') {
           moduleFilter = undefined
         } else if (requestedModule === 'none') {
@@ -1945,7 +2088,7 @@ export function apply(ctx, rawConfig) {
     defineTool({
       name: 'project_handoff',
       description:
-        'Write a durable handoff snapshot to .dsh/project/handoff/latest.md: goal, next step, open questions, recent decisions, active files, and the last instruction. ' +
+        'Write a durable, session-scoped handoff snapshot under .dsh/project/handoff/sessions: goal, next step, open questions, recent decisions, active files, and the last instruction. ' +
         'Use it before a long pause, a manual summary, or a context switch, so another session can resume without replaying history. ' +
         'The next request receives a short resume brief only when injectResume is true (automatic injection follows a real compaction).',
       parameters: {
@@ -1981,6 +2124,8 @@ export function apply(ctx, rawConfig) {
         const agent = exec.agent
         const session = agent?.session
         if (session === undefined || session === null) throw new Error('project_handoff requires an owning agent session')
+        const pendingHandoff = handoffJobs.get(session.id)
+        if (pendingHandoff !== undefined) await pendingHandoff
         const result = await performHandoff(ctx, config, session, agent, {
           reason: 'manual',
           nextStep: args.nextStep ?? args.note,
@@ -2424,7 +2569,7 @@ export function apply(ctx, rawConfig) {
   // ---- /handoff command ----------------------------------------------------
   ctx.commands.register({
     name: 'handoff',
-    description: 'Write .dsh/project/handoff/latest.md so another session can resume the work',
+    description: 'Write a session-scoped handoff snapshot so this session (or a new session in the same module) can resume the work',
     input: { hint: '[next step]' },
     handler: async (invocation) => {
       const agent = invocation?.agent
@@ -2432,6 +2577,8 @@ export function apply(ctx, rawConfig) {
       if (session === undefined || session === null) return { kind: 'error', text: 'No active session.' }
       try {
         const note = typeof invocation?.rawInput === 'string' ? invocation.rawInput.trim() : ''
+        const pendingHandoff = handoffJobs.get(session.id)
+        if (pendingHandoff !== undefined) await pendingHandoff
         const result = await performHandoff(ctx, config, session, agent, {
           reason: 'manual',
           nextStep: note.length > 0 ? note : undefined,

@@ -182,7 +182,9 @@ entries.
 ```
 
 Or let the model call `project_handoff`. The snapshot goes to
-`.dsh/project/handoff/latest.md` for the next session.
+`.dsh/project/handoff/sessions/<session>.md`; a module-bound session also mirrors
+it to `.dsh/project/handoff/modules/<module>.md` for the next session in that
+module.
 
 ---
 
@@ -232,6 +234,8 @@ A module card lives at `.dsh/project/modules/<id>.md`:
 
 The module layer of the brief contains that module's goal, next step, decisions,
 constraints and open questions, plus breaking contracts from its dependencies.
+An unbound session sees project-level entries and the module map only. Bind a
+module, or pass `module: "*"` to `project_recall`, to search module-owned memory.
 
 ### 4.4 Contracts
 
@@ -253,9 +257,12 @@ Unbound integration sessions see every breaking contract (as `契约告警`).
 
 ### 4.5 Handoff
 
-`handoff/latest.md` records: goal, module, next step, contracts, open questions,
-recent decisions, active files (project-relative, latest five) and the last user
-instruction.
+Each session writes `handoff/sessions/<session>.md`: goal, module, next step,
+contracts, open questions, recent decisions, active files (project-relative,
+latest five) and the last user instruction. A module-bound session mirrors its
+latest snapshot to `handoff/modules/<module>.md`; a new session in that module can
+pick it up, while an unrelated unbound session cannot. The periodic counter is
+stored in `handoff/sessions/<session>.turns.json`, so restarts do not reset it.
 
 **Triggers**:
 
@@ -288,7 +295,9 @@ model calls the `skill` tool. Writes trigger a debounced re-export (1.5 s).
 | `.dsh/project/entries/<type>/<id>.md` | Entries |
 | `.dsh/project/modules/<id>.md` | Module cards |
 | `.dsh/project/sessions.json` | Explicit session → module bindings |
-| `.dsh/project/handoff/latest.md` | Handoff snapshot |
+| `.dsh/project/handoff/sessions/<session>.md` | Per-session handoff (canonical) |
+| `.dsh/project/handoff/sessions/<session>.turns.json` | Persisted periodic-handoff counter |
+| `.dsh/project/handoff/modules/<module>.md` | Latest handoff mirrored for a module |
 | `.dsh/project/catalog.json` | Derived index, rebuildable |
 | `.dsh/project/brief.md` | Human-readable mirror of the current brief |
 | `.dsh/skills/` | Generated skills |
@@ -531,10 +540,13 @@ Written by commands/tools; not meant for hand-editing:
 }
 ```
 
-### 8.6 handoff/latest.md
+### 8.6 handoff/
 
-Generated; readable and useful as a reference, but hand edits are overwritten by
-the next handoff.
+Handoffs are generated per session under `handoff/sessions/<session>.md`.
+Module-bound sessions also mirror the latest text to
+`handoff/modules/<module>.md`. Both are readable and useful as references, but
+hand edits are overwritten by the session's next handoff. `handoff/latest.md` is
+legacy: it is read only when its `session` matches the current session.
 
 ### 8.7 What to commit
 
@@ -600,10 +612,11 @@ Record that decision, including the rationale and the rejected alternative.
 ### 10.2 After compaction
 
 1. Run `/compact` (or wait for automatic compaction);
-2. The next request receives a `resume` brief; `handoff/latest.md` has
+2. The next request receives a `resume` brief; the current session's
+   `handoff/sessions/<session>.md` has
    `reason: compaction`;
 3. If the resume brief is not enough, ask the model to read
-   `.dsh/project/handoff/latest.md` or call `project_recall`.
+   `.dsh/project/handoff/sessions/<session>.md` or call `project_recall`.
 
 ### 10.3 Manual handoff and new sessions
 
@@ -611,10 +624,10 @@ Record that decision, including the rationale and the rejected alternative.
 /handoff Next: implement pagination for project_recall
 ```
 
-Start the new session with:
+For a new session in the same module, start with:
 
 ```text
-Read .dsh/project/handoff/latest.md and continue from its next step.
+Read .dsh/project/handoff/modules/<module>.md and continue from its next step.
 ```
 
 Or call `project_handoff(injectResume=true)` to inject a resume brief
@@ -720,7 +733,9 @@ tuning `maxBriefChars`.
 │   ├── entries/{decision,constraint,glossary,question,contract,note}/
 │   ├── modules/
 │   ├── sessions.json
-│   ├── handoff/latest.md
+│   ├── handoff/sessions/<session>.md
+│   ├── handoff/sessions/<session>.turns.json
+│   ├── handoff/modules/<module>.md
 │   ├── catalog.json
 │   └── brief.md
 └── skills/

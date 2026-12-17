@@ -51,15 +51,16 @@ export async function makeProject({ markMemory = true } = {}) {
 }
 
 /** Build the smallest fake Cordis context that the production plugin consumes. */
-export async function createHarness(cwd, config = {}) {
+export async function createHarness(cwd, config = {}, options = {}) {
   const plugin = await loadPlugin()
   const tools = new Map()
   const commands = new Map()
   const listeners = new Map()
+  const routes = new Map()
   const logs = { info: [], warn: [] }
   const messages = []
   const session = {
-    id: 'session-test',
+    id: options.sessionId ?? 'session-test',
     cwd,
     header: { cwd },
     messages,
@@ -69,6 +70,17 @@ export async function createHarness(cwd, config = {}) {
   }
   const agent = { id: session.id, session }
   const resources = new Map()
+  const services = new Map([
+    [
+      'webServer',
+      {
+        register(route) {
+          routes.set(route.path, route)
+          return () => routes.delete(route.path)
+        },
+      },
+    ],
+  ])
   const ctx = {
     logger: {
       info: (...args) => logs.info.push(args),
@@ -102,8 +114,8 @@ export async function createHarness(cwd, config = {}) {
     inject(_dependencies, callback) {
       callback()
     },
-    get() {
-      return undefined
+    get(name) {
+      return services.get(name)
     },
     workingDirectory: {
       get(target) {
@@ -148,6 +160,33 @@ export async function createHarness(cwd, config = {}) {
     return Promise.all(handlers.map((handler) => handler(...args)))
   }
 
+  async function apiJson(path, query = {}) {
+    const route = routes.get(path)
+    if (route === undefined) throw new Error(`route not registered: ${path}`)
+    let status = 200
+    const headers = new Map()
+    let raw = ''
+    const url = new URL(path, 'http://localhost')
+    for (const [key, value] of Object.entries(query)) url.searchParams.set(key, value)
+    const req = { url: `${url.pathname}${url.search}` }
+    const res = {
+      get statusCode() {
+        return status
+      },
+      set statusCode(value) {
+        status = value
+      },
+      setHeader(name, value) {
+        headers.set(name.toLowerCase(), value)
+      },
+      end(chunk) {
+        raw = typeof chunk === 'string' ? chunk : Buffer.from(chunk).toString('utf8')
+      },
+    }
+    await route.handler(req, res)
+    return { status, headers, body: JSON.parse(raw) }
+  }
+
   function dispose() {
     for (const resource of resources.values()) {
       if (typeof resource === 'function') resource()
@@ -160,11 +199,13 @@ export async function createHarness(cwd, config = {}) {
     commands,
     logs,
     listeners,
+    routes,
     session,
     agent,
     executeTool,
     executeCommand,
     fire,
+    apiJson,
     dispose,
   }
 }

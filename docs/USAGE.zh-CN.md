@@ -165,7 +165,7 @@ dsh plugin --profile web remove dsh-project-control
 /handoff 下一步：把 project_recall 接进面板
 ```
 
-或让模型调用 `project_handoff`。文件写到 `.dsh/project/handoff/latest.md`，新会话打开后即可按它续作。
+或让模型调用 `project_handoff`。文件写到 `.dsh/project/handoff/sessions/<session>.md`；绑定模块的会话还会镜像到 `.dsh/project/handoff/modules/<module>.md`，供同模块的新会话续作。
 
 ---
 
@@ -207,7 +207,7 @@ frontmatter 字段：`id`、`type`、`title`、`status`、`tags`、`created`、`
 2. 会话 cwd 所在的最长模块 `path`；
 3. 项目级（未绑定 = 集成会话）。
 
-**模块层简报**只包含本模块的目标/下一步/决策/约束/未决，以及依赖模块的 breaking 契约。
+**模块层简报**只包含本模块的目标/下一步/决策/约束/未决，以及依赖模块的 breaking 契约。未绑定的会话只看到项目级条目和模块地图；要检索模块自己的记忆，请绑定模块，或给 `project_recall` 传 `module: "*"`。
 
 ### 4.4 契约（contracts）
 
@@ -228,7 +228,7 @@ frontmatter 字段：`id`、`type`、`title`、`status`、`tags`、`created`、`
 
 ### 4.5 交接（handoff）
 
-`handoff/latest.md` 记录：目标、模块、下一步、契约、未决问题、最近决策、活跃文件（项目内相对路径，最近 5 个）、最近用户指令。
+每个会话写入 `handoff/sessions/<session>.md`，记录：目标、模块、下一步、契约、未决问题、最近决策、活跃文件（项目内相对路径，最近 5 个）、最近用户指令。绑定模块的会话还会把最新快照镜像到 `handoff/modules/<module>.md`，同模块的新会话可以接续，而未绑定的无关会话不会看到。周期性交接计数保存在 `handoff/sessions/<session>.turns.json`，插件重启后继续累计。
 
 **触发**：
 
@@ -258,7 +258,9 @@ project-memory/SKILL.md     工具/命令/目录使用说明
 | `.dsh/project/entries/<type>/<id>.md` | 条目 |
 | `.dsh/project/modules/<id>.md` | 模块卡 |
 | `.dsh/project/sessions.json` | 会话→模块的显式绑定 |
-| `.dsh/project/handoff/latest.md` | 交接快照 |
+| `.dsh/project/handoff/sessions/<session>.md` | 会话级交接（权威来源） |
+| `.dsh/project/handoff/sessions/<session>.turns.json` | 周期性交接的持久化计数 |
+| `.dsh/project/handoff/modules/<module>.md` | 模块最新交接镜像 |
 | `.dsh/project/catalog.json` | 派生索引，可删可重建 |
 | `.dsh/project/brief.md` | 当前简报的人类可读镜像 |
 | `.dsh/skills/` | 导出的技能 |
@@ -510,9 +512,9 @@ module: docs
 }
 ```
 
-### 8.6 handoff/latest.md
+### 8.6 handoff/
 
-由插件生成，可读、可参考；手工改会在下一次交接时被覆盖。
+交接按会话生成在 `handoff/sessions/<session>.md`；绑定模块的会话还会镜像到 `handoff/modules/<module>.md`。两者可读、可参考，但手工改会在该会话下一次交接时被覆盖。`handoff/latest.md` 是旧版位置，仅当其中 `session` 与当前会话一致时兼容读取。
 
 ### 8.7 要不要提交进 Git
 
@@ -577,8 +579,8 @@ module: docs
 ### 10.2 压缩之后续作
 
 1. 执行 `/compact`（或等自动压缩）；
-2. 压缩结束后下一次请求会出现 `resume` 简报，`handoff/latest.md` 的 `reason` 为 `compaction`；
-3. 若 resume 信息不够，让模型 `read .dsh/project/handoff/latest.md` 或 `project_recall`。
+2. 压缩结束后下一次请求会出现 `resume` 简报，当前会话的 `handoff/sessions/<session>.md` 中 `reason` 为 `compaction`；
+3. 若 resume 信息不够，让模型 `read .dsh/project/handoff/sessions/<session>.md` 或 `project_recall`。
 
 ### 10.3 手动交接 / 换会话
 
@@ -586,10 +588,10 @@ module: docs
 /handoff 下一步：实现 project_recall 的分页
 ```
 
-新会话开场直接说：
+同模块的新会话开场可以直接说：
 
 ```text
-读一下 .dsh/project/handoff/latest.md，按里面的下一步继续。
+读一下 .dsh/project/handoff/modules/<module>.md，按里面的下一步继续。
 ```
 
 或者让模型调用 `project_handoff(injectResume=true)`，下一次请求自动带 resume 简报。
@@ -687,7 +689,9 @@ module: docs
 │   ├── entries/{decision,constraint,glossary,question,contract,note}/
 │   ├── modules/
 │   ├── sessions.json
-│   ├── handoff/latest.md
+│   ├── handoff/sessions/<session>.md
+│   ├── handoff/sessions/<session>.turns.json
+│   ├── handoff/modules/<module>.md
 │   ├── catalog.json
 │   └── brief.md
 └── skills/

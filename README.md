@@ -43,9 +43,10 @@ brief. No embeddings, no vector database, no network calls.
 - **Durable store**: decisions, constraints, glossary terms, open questions and
   contracts, one Markdown file per entry. Written by the model through one tool,
   fetched by exact keyword matching — no embeddings, no vector database.
-- **Compaction handoff**: on `compaction/end` a resume snapshot is written and a
-  short resume brief is injected on the next request. The summary may forget; the
-  files do not.
+- **Compaction handoff**: on `compaction/end` a session-scoped resume snapshot is
+  written and a short resume brief is injected on the next request. Module-bound
+  sessions also mirror the snapshot to their module so a teammate can pick it up.
+  The summary may forget; the files do not.
 - **Modules**: module cards, session binding by working directory, module-scoped
   recall, and one command to open an isolated module session.
 - **Contracts**: `proposed` / `active` / `breaking` contract entries; a breaking
@@ -54,7 +55,7 @@ brief. No embeddings, no vector database, no network calls.
   name/description stay resident, bodies load through the `skill` tool. Exports
   refresh automatically after writes.
 - **Web board**: a "Project memory" conversation tab with entries, filters,
-  expanded bodies and the latest handoff.
+  expanded bodies and the current session/module handoff.
 
 ## Install
 
@@ -111,12 +112,17 @@ digest is not injected again. Failures degrade to no injection.
 override (`/module use <id>`, stored in `sessions.json`), the longest module
 `path` containing the session cwd, then project level (the "integration
 session"). Unbound sessions see the project layer, the module map and every
-breaking contract.
+breaking contract, but not module-owned decisions or constraints; bind a module
+or pass `module: "*"` to search across modules.
 
-**Compaction handoff.** `compaction/end` writes `handoff/latest.md` (goal, module,
-next step, contracts, open questions, recent decisions, active files, last
-instruction) and marks the session for a resume brief. A periodic handoff
-refreshes the file every `handoffEveryTurns` turns.
+**Compaction handoff.** `compaction/end` writes
+`handoff/sessions/<session>.md` (goal, module, next step, contracts, open
+questions, recent decisions, active files, last instruction) and marks the
+session for a resume brief. Module-bound sessions also mirror the text to
+`handoff/modules/<module>.md`. A periodic handoff refreshes the snapshot every
+`handoffEveryTurns` turns; its counter is persisted per session across restarts.
+The legacy `handoff/latest.md` is read only for the same session and is never
+written or claimed by unrelated sessions.
 
 **Skills.** `project_export` writes deterministic `SKILL.md` files under
 `<projectRoot>/.dsh/skills/`. The skill filesystem provider watches its roots, so
@@ -138,7 +144,10 @@ review, diff, version and hand-edit:
 ├── entries/<type>/<id>.md  # decision | constraint | glossary | question | contract | note
 ├── modules/<id>.md         # module card: path/owner/status/deps/goal/contract/next step
 ├── sessions.json           # explicit session -> module bindings
-├── handoff/latest.md       # resume snapshot
+├── handoff/
+│   ├── sessions/<id>.md    # per-session handoff (canonical)
+│   ├── sessions/<id>.turns.json  # persisted periodic-handoff counter
+│   └── modules/<id>.md     # latest handoff mirrored for a module
 ├── catalog.json            # derived index, rebuildable
 └── brief.md                # human-readable mirror of the current brief
 

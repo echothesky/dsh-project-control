@@ -23,11 +23,11 @@
 
 - **分层简报注入**：项目层（目标、全局约束、模块地图）+ 模块层（模块目标、下一步、模块决策），预算按**字符数**计算（中文不会被低估）。每一步之前以带 source 的 `user/message` 注入；不改写 system prompt，前缀 KV cache 得以保留。
 - **持久化记忆库**：决策、约束、术语、未决问题、契约，一条一个 Markdown 文件。模型通过一个工具写入，按精确关键词检索——不做向量检索、不联网。
-- **压缩交接**：`compaction/end` 时写交接快照，下一次请求注入 resume 简报。摘要可能遗忘，文件不会。
+- **压缩交接**：`compaction/end` 时写会话级交接快照，下一次请求注入 resume 简报；绑定模块的会话还会镜像到模块级文件，供同模块的新会话续作。摘要可能遗忘，文件不会。
 - **模块化**：模块卡、按工作目录自动绑定会话、模块级检索，一条命令打开隔离的模块会话。
 - **契约**：`proposed` / `active` / `breaking` 三种状态；依赖模块的破坏性契约会出现在简报和交接里。
 - **按需技能**：把记忆库导出为 `.dsh/skills/*/SKILL.md`，常驻只有名称与描述，正文通过 `skill` 工具按需加载；写入后自动去抖重导出。
-- **Web 看板**：会话内「项目记忆」标签页，支持条目列表、搜索过滤、正文展开和最近交接。
+- **Web 看板**：会话内「项目记忆」标签页，支持条目列表、搜索过滤、正文展开和当前会话/模块的交接。
 
 ## 安装
 
@@ -73,9 +73,9 @@ dsh plugin --profile web add /绝对路径/dsh-project
 
 **简报注入。** 每一步之前，插件生成简报并通过 `agent/pre-step` 追加为带 source 的 `user/message`（`source.kind = "dsh-project"`）。每次注入携带 digest；恢复的会话如果已经能看到相同 digest，就不会重复注入。注入失败时降级为不注入。
 
-**模块与绑定。** 会话按以下优先级绑定模块：显式覆盖（`/module use <id>`，写入 `sessions.json`）→ 会话 cwd 所在的最长模块路径 → 项目级（集成会话）。未绑定的会话看到项目层、模块地图和全部破坏性契约。
+**模块与绑定。** 会话按以下优先级绑定模块：显式覆盖（`/module use <id>`，写入 `sessions.json`）→ 会话 cwd 所在的最长模块路径 → 项目级（集成会话）。未绑定的会话看到项目层、模块地图和全部破坏性契约，但不会混入各模块自己的决策/约束；需要时绑定模块或给检索传 `module: "*"`。
 
-**压缩交接。** `compaction/end` 时写 `handoff/latest.md`（目标、模块、下一步、契约、未决问题、最近决策、活跃文件、最近指令），并标记下一次请求注入 resume 简报。周期性交接每 `handoffEveryTurns` 轮刷新一次文件。
+**压缩交接。** `compaction/end` 时写 `handoff/sessions/<session>.md`（目标、模块、下一步、契约、未决问题、最近决策、活跃文件、最近指令），并标记下一次请求注入 resume 简报；绑定模块的会话还会镜像到 `handoff/modules/<module>.md`。周期性交接每 `handoffEveryTurns` 轮刷新一次，计数按会话持久化，插件重启后继续累计。旧版 `handoff/latest.md` 只会被同一会话读取，不再写入，也不会被其他会话认领。
 
 **技能导出。** `project_export` 在 `<projectRoot>/.dsh/skills/` 下生成确定性的 `SKILL.md`。技能文件系统 provider 会监听根目录，新导出的技能在下一次请求进入模型目录。
 
@@ -91,7 +91,10 @@ dsh plugin --profile web add /绝对路径/dsh-project
 ├── entries/<type>/<id>.md  # decision | constraint | glossary | question | contract | note
 ├── modules/<id>.md         # 模块卡：path/owner/status/deps/goal/contract/nextStep
 ├── sessions.json           # 会话 → 模块的显式绑定
-├── handoff/latest.md       # 交接快照
+├── handoff/
+│   ├── sessions/<id>.md    # 会话级交接（权威来源）
+│   ├── sessions/<id>.turns.json  # 周期性交接的持久化轮次计数
+│   └── modules/<id>.md     # 模块最新交接镜像
 ├── catalog.json            # 派生索引，可删可重建
 └── brief.md                # 当前简报的人类可读镜像
 

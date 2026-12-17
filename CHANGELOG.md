@@ -4,6 +4,27 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+### Changed
+
+- `project_recall` now defaults to `active` entries. Pass `status: "rejected"`,
+  `status: "superseded"` or `status: "any"` to inspect history.
+- Handoffs are written per session under `handoff/sessions/<session>.md`;
+  module-bound sessions also mirror the latest text to
+  `handoff/modules/<module>.md`. The periodic-handoff turn counter is persisted
+  across plugin restarts.
+- In a modular project, unbound sessions see project-level entries and the
+  module map, not module-owned decisions or constraints. Use module binding or
+  `module: "*"` for cross-module recall.
+
+### Fixed
+
+- `project_recall` no longer returns unrelated entries when no query token
+  matches: active status and freshness now only rank actual keyword matches.
+- Resume injection and the Web board no longer read an unrelated session's
+  globally shared legacy `handoff/latest.md`.
+- Compaction resume waits for the fresh handoff write, avoiding a race with the
+  previous snapshot.
+
 ### Documentation
 
 - Bilingual README: English (`README.md`) and 简体中文 (`README.zh-CN.md`), with a
