@@ -309,7 +309,7 @@ project-memory/SKILL.md     工具/命令/目录使用说明
 | `query` | string | 关键词；中文子串直接匹配，无需分词 |
 | `type` | enum | 限定类型 |
 | `tags` | string[] | 任一标签命中 |
-| `status` | enum | 默认不限 |
+| `status` | enum | 默认只查 `active`；可传 `rejected`、`superseded` 或 `any` |
 | `limit` | number | 1–10，默认 5 |
 | `includeBody` | boolean | 返回单条 ≤800 字正文 |
 | `module` | string | 模块 id / `"*"` 跨模块 / `"none"` 仅项目级；默认当前绑定模块 |

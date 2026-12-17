@@ -335,7 +335,7 @@ Returns `{ id, path, type, entries, briefChars, module }`. Example:
 | `query` | Keywords; Chinese substrings match without tokenization |
 | `type` | Restrict to one entry type |
 | `tags` | Match any of these tags |
-| `status` | Filter by status (default any) |
+| `status` | Filter by status: `active` (default) / `rejected` / `superseded` / `any` |
 | `limit` | 1–10, default 5 |
 | `includeBody` | Include up to 800 characters of body |
 | `module` | Module id / `"*"` across modules / `"none"` project level; defaults to the bound module |

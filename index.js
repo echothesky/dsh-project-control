@@ -1319,6 +1319,10 @@ function scoreEntry(entry, tokens) {
     else if (tags.some((tag) => tag.includes(needle))) score += 3
     else if (body.includes(needle)) score += 1
   }
+  // A query must match at least one token. Status and freshness are only
+  // tie-breakers between matching entries; they must never make an unrelated
+  // entry look like a hit.
+  if (score === 0) return 0
   if (entry.status === 'active') score += 2
   const stamp = Date.parse(entry.updated || entry.created || '')
   if (Number.isFinite(stamp)) {
@@ -1331,7 +1335,7 @@ function scoreEntry(entry, tokens) {
 
 function matchesFilters(entry, args) {
   if (args.type !== undefined && entry.type !== args.type) return false
-  if (args.status !== undefined && entry.status !== args.status) return false
+  if (args.status !== undefined && args.status !== 'any' && entry.status !== args.status) return false
   if (Array.isArray(args.tags) && args.tags.length > 0) {
     const wanted = args.tags.map((tag) => String(tag).toLowerCase())
     const own = entry.tags.map((tag) => tag.toLowerCase())
@@ -1797,7 +1801,11 @@ export function apply(ctx, rawConfig) {
         query: { type: 'string', description: 'Keywords; Chinese substrings work without tokenization.' },
         type: { type: 'string', enum: [...ENTRY_TYPES], description: 'Restrict to one entry kind.' },
         tags: { type: 'array', items: { type: 'string' }, description: 'Restrict to entries carrying any of these tags.' },
-        status: { type: 'string', enum: ['active', 'rejected', 'superseded'], description: 'Defaults to any status.' },
+        status: {
+          type: 'string',
+          enum: ['active', 'rejected', 'superseded', 'any'],
+          description: 'Filter by status. Defaults to active; use "any" to include every status.',
+        },
         limit: { type: 'number', description: 'Maximum hits, 1-10; defaults to 5.' },
         includeBody: { type: 'boolean', description: 'Include up to 800 characters of body per hit.' },
         module: {
@@ -1880,8 +1888,11 @@ export function apply(ctx, rawConfig) {
           moduleFilter = found.id
         }
         const entries = await readEntries(project.dir)
+        const statusFilter = args.status ?? 'active'
         const filtered = entries.filter(
-          (entry) => matchesFilters(entry, args) && (moduleFilter === undefined || (entry.module ?? null) === moduleFilter),
+          (entry) =>
+            matchesFilters(entry, { ...args, status: statusFilter }) &&
+            (moduleFilter === undefined || (entry.module ?? null) === moduleFilter),
         )
         const query = typeof args.query === 'string' ? args.query.trim() : ''
         const limit = clampInt(args.limit, config.maxRecallHits, 1, 10)
@@ -1910,6 +1921,10 @@ export function apply(ctx, rawConfig) {
         }))
         const scopeNote =
           moduleFilter === undefined ? '' : `Module: ${moduleFilter === null ? 'project-level' : moduleFilter}. `
+        const statusNote =
+          args.status === undefined && statusFilter !== 'any'
+            ? ' Defaults to active entries only; pass status: "any" to include rejected or superseded history.'
+            : ''
         const hint =
           scopeNote +
           (hits.length === 0
@@ -1918,7 +1933,8 @@ export function apply(ctx, rawConfig) {
               : `No entries matched the filters (${filtered.length} scanned).`
             : ranked.length > hits.length
               ? `${ranked.length} matches; showing the top ${hits.length}.`
-              : `${hits.length} match(es).`)
+              : `${hits.length} match(es).`) +
+          statusNote
         return { hits, total: ranked.length, hint }
       },
     }),

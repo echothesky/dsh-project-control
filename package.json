@@ -4,6 +4,9 @@
   "description": "Durable project memory for DeepSeek Harness: layered brief injection, decision/constraint/contract store with keyword recall, compaction handoff, module binding, on-demand skill export, and a Web board.",
   "type": "module",
   "main": "index.js",
+  "scripts": {
+    "test": "node --test --test-isolation=none test/*.test.mjs"
+  },
   "exports": {
     ".": "./index.js",
     "./client": "./client.js",
