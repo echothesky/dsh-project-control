@@ -1435,7 +1435,17 @@ function renderResume(brief, handoff, config) {
 function queryTokens(query) {
   const tokens = [query]
   for (const part of query.split(/[\s,，。;；、:：()（）[\]【】]+/)) {
-    if (part.length > 0 && !tokens.includes(part)) tokens.push(part)
+    if (part.length === 0 || tokens.includes(part)) continue
+    if (
+      part.length < 3 &&
+      /^[A-Za-z0-9_]+$/.test(part)
+    ) {
+      // Short ASCII fragments such as "JS" are too collision-prone inside
+      // filenames (.mjs) and identifiers when combined with stronger terms.
+      // They are still searched when they are the entire query.
+      continue
+    }
+    tokens.push(part)
   }
   return tokens.filter((token) => token.length > 0)
 }
@@ -2098,7 +2108,14 @@ export function apply(ctx, rawConfig) {
           ...(args.includeBody === true ? { body: clip(entry.body, 800) } : {}),
         }))
         const scopeNote =
-          moduleFilter === undefined ? '' : `Module: ${moduleFilter === null ? 'project-level' : moduleFilter}. `
+          moduleFilter === undefined
+            ? ''
+            : requestedModule === undefined &&
+                moduleFilter === null &&
+                binding.module === null &&
+                binding.modules.length > 0
+              ? 'Project-level scope only; pass module: "*" to search module-owned entries. '
+              : `Module: ${moduleFilter === null ? 'project-level' : moduleFilter}. `
         const statusNote =
           args.status === undefined && statusFilter !== 'any'
             ? ' Defaults to active entries only; pass status: "any" to include rejected or superseded history.'
@@ -2166,7 +2183,14 @@ export function apply(ctx, rawConfig) {
           nextStep: args.nextStep ?? args.note,
         })
         if (args.injectResume === true) stateFor(session).pendingResume = true
-        return result
+        return {
+          path: result.path,
+          generated: result.generated,
+          reason: result.reason,
+          nextStep: result.nextStep,
+          activeFiles: result.activeFiles,
+          openQuestions: result.openQuestions,
+        }
       },
     }),
   )

@@ -122,25 +122,29 @@ dsh plugin --profile web add /绝对路径/dsh-project
 ## 文档
 
 - [使用指南](https://github.com/echothesky/dsh-project-control/blob/main/docs/USAGE.zh-CN.md) · [English guide](https://github.com/echothesky/dsh-project-control/blob/main/docs/USAGE.md)
-- [设计定稿](https://github.com/echothesky/dsh-project-control/blob/main/docs/dsh-project-design.md)
+- [设计定稿——v0.2 历史稿](https://github.com/echothesky/dsh-project-control/blob/main/docs/dsh-project-design.md)（当前行为以 README 和使用指南为准）
 - 验证记录：[P0](https://github.com/echothesky/dsh-project-control/blob/main/docs/P0-verification.md)、
   [P1](https://github.com/echothesky/dsh-project-control/blob/main/docs/P1-verification.md)、
   [P2](https://github.com/echothesky/dsh-project-control/blob/main/docs/P2-verification.md)、
   [P0.5](https://github.com/echothesky/dsh-project-control/blob/main/docs/P0.5-verification.md)、
   [P3](https://github.com/echothesky/dsh-project-control/blob/main/docs/P3-verification.md)、
   [P4 worktree](https://github.com/echothesky/dsh-project-control/blob/main/docs/P4-worktree-verification.md)
-- [发布说明](https://github.com/echothesky/dsh-project-control/blob/main/docs/RELEASE-0.2.0.md)、
+- [0.3.0 发布说明](https://github.com/echothesky/dsh-project-control/blob/main/docs/RELEASE-0.3.0.md)、
+  [0.2.0 发布说明](https://github.com/echothesky/dsh-project-control/blob/main/docs/RELEASE-0.2.0.md)、
   [变更日志](https://github.com/echothesky/dsh-project-control/blob/main/CHANGELOG.md)
 
 ## 开发
 
+需要 Node `^22.19.0 || >=24.0.0`。回归测试使用 Node 内置测试运行器，只对两个 Host peer 模块做轻量替身，全新 checkout 无需安装依赖即可运行。
+
 ```sh
-node --input-type=module --check < index.js
-node --input-type=module --check < client.js
-node -e "JSON.parse(require('fs').readFileSync('package.json','utf8'))"
+npm test
+node --check index.js
+node --check client.js
+npm pack --dry-run
 ```
 
-用 Harness 插件管理器安装本地目录（`install_bundle` 指向绝对路径），然后关闭/开启 bundle 以重载 Host 代码。
+用 Harness 插件管理器安装本地目录（`install_bundle` 指向绝对路径），然后关闭/开启 bundle 以重载 Host 代码。相同检查会在 GitHub Actions 的 Node 22、Node 24 上运行。
 
 ## 已知限制
 

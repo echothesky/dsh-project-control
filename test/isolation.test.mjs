@@ -45,6 +45,7 @@ after(async () => {
 test('unbound recall sees project-level entries only; "*" is an explicit cross-module request', async () => {
   const unbound = await app.executeTool('project_recall', { query: '隔离标记' })
   assert.equal(unbound.total, 0)
+  assert.match(unbound.hint, /pass module: "\*" to search module-owned entries/)
 
   const allModules = await app.executeTool('project_recall', { query: '隔离标记', module: '*' })
   assert.equal(allModules.total, 2)

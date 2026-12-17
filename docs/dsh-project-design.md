@@ -1,5 +1,7 @@
 # dsh-project · 项目记忆与压缩交接插件 · 设计定稿（v0.2：+ 模块化开发）
 
+> **历史稿说明：** 本文是 v0.2 的设计快照，保留当时的取舍与验证思路。当前行为、文件布局和兼容范围以 [README](../README.md)、[使用指南](USAGE.zh-CN.md) 与 [0.3.0 发布说明](RELEASE-0.3.0.md) 为准。v0.3 已将交接改为会话级 `handoff/sessions/<session>.md`（模块绑定会话另写 `handoff/modules/<module>.md`），旧版全局 `handoff/latest.md` 仅作同会话兼容读取。
+
 > 目标运行时：DeepSeek Harness `desktop` profile（`@deepseek-ai/dsh` 0.2.1-rc.2 线）
 > 定位：**小语料（几百条决策/文档）的结构化项目记忆 + 简报注入 + 关键词检索 + 压缩交接**
 > 明确不做：向量检索 / embedding / 代码索引 / 自研压缩算法 / 自定义 session 事件
@@ -684,4 +686,3 @@ updated: 2026-10-20T17:00:00+08:00
 附录 A 的三个待核对项在实际实现中已确认：`compaction/start|summary|end` 事件名正确；`defineTool` / 命令 handler 形状按安装包实现；`createUserMessage` 可携带自定义 `source.kind`。
 
 **版本差异说明**：设计中的 P2「面板」以 `conversation.view` 标签实现；P3 技能导出与自动导出为新增能力；worktree 隔离为设计 §13.6 的落地。
-

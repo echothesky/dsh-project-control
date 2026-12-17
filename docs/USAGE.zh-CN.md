@@ -711,7 +711,7 @@ module: docs
 
 ### 14.3 兼容性
 
-- Harness `0.1.7-rc.2` / `0.2.0-rc.2` / `0.2.1-rc.2`；
+- Harness `^0.3.0-rc.3`（声明于 `engines.dsh`，已在 `0.3.0-rc.3` 验证）；
 - Node `^22.19.0 || >=24`；
 - 依赖 Host 提供的 `@deepseek-ai/dsh-llm`、`@deepseek-ai/dsh-tools`（peerDependencies）。
 

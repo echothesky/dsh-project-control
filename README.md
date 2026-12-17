@@ -176,26 +176,33 @@ review, diff, version and hand-edit:
 ## Documentation
 
 - [User guide](https://github.com/echothesky/dsh-project-control/blob/main/docs/USAGE.md) · [使用指南](https://github.com/echothesky/dsh-project-control/blob/main/docs/USAGE.zh-CN.md)
-- [Design notes](https://github.com/echothesky/dsh-project-control/blob/main/docs/dsh-project-design.md)
+- [Design notes — v0.2 historical draft](https://github.com/echothesky/dsh-project-control/blob/main/docs/dsh-project-design.md) (current behavior is documented in the README and user guide)
 - Verification records: [P0](https://github.com/echothesky/dsh-project-control/blob/main/docs/P0-verification.md),
   [P1](https://github.com/echothesky/dsh-project-control/blob/main/docs/P1-verification.md),
   [P2](https://github.com/echothesky/dsh-project-control/blob/main/docs/P2-verification.md),
   [P0.5](https://github.com/echothesky/dsh-project-control/blob/main/docs/P0.5-verification.md),
   [P3](https://github.com/echothesky/dsh-project-control/blob/main/docs/P3-verification.md),
   [P4 worktree](https://github.com/echothesky/dsh-project-control/blob/main/docs/P4-worktree-verification.md)
-- [Release notes](https://github.com/echothesky/dsh-project-control/blob/main/docs/RELEASE-0.2.0.md),
+- [Release notes 0.3.0](https://github.com/echothesky/dsh-project-control/blob/main/docs/RELEASE-0.3.0.md),
+  [0.2.0](https://github.com/echothesky/dsh-project-control/blob/main/docs/RELEASE-0.2.0.md),
   [Changelog](https://github.com/echothesky/dsh-project-control/blob/main/CHANGELOG.md)
 
 ## Development
 
+Requires Node `^22.19.0 || >=24.0.0`. The regression suite uses Node's built-in
+test runner and stubs only the two Host peer modules, so a fresh checkout needs
+no install step.
+
 ```sh
-node --input-type=module --check < index.js
-node --input-type=module --check < client.js
-node -e "JSON.parse(require('fs').readFileSync('package.json','utf8'))"
+npm test
+node --check index.js
+node --check client.js
+npm pack --dry-run
 ```
 
 Install a local checkout with the Harness plugin manager (`install_bundle` on the
-absolute directory), then toggle the bundle off/on to reload Host code.
+absolute directory), then toggle the bundle off/on to reload Host code. The same
+checks run in GitHub Actions on Node 22 and Node 24.
 
 ## Known limitations
 

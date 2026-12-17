@@ -2,7 +2,14 @@
 
 All notable changes to this project are documented here.
 
-## [Unreleased]
+## [0.3.0] - 2026-12-17
+
+### Added
+
+- Automated Node regression suite covering recall relevance and status policy,
+  module isolation, session/module handoff scoping, persisted periodic-handoff
+  counters, count/export consistency and read-only enforcement.
+- `engines.dsh` declares the verified Harness range `^0.3.0-rc.3`.
 
 ### Changed
 
@@ -20,6 +27,9 @@ All notable changes to this project are documented here.
 
 - `project_recall` no longer returns unrelated entries when no query token
   matches: active status and freshness now only rank actual keyword matches.
+- Unbound module recall now hints at `module: "*"` when module-owned entries are
+  excluded, and short ASCII fragments in multi-word queries (for example `JS`)
+  no longer match unrelated files such as `bundle.mjs`.
 - Resume injection and the Web board no longer read an unrelated session's
   globally shared legacy `handoff/latest.md`.
 - Compaction resume waits for the fresh handoff write, avoiding a race with the

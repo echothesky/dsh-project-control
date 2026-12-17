@@ -1,6 +1,6 @@
 {
   "name": "dsh-project-control",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Durable project memory for DeepSeek Harness: layered brief injection, decision/constraint/contract store with keyword recall, compaction handoff, module binding, on-demand skill export, and a Web board.",
   "type": "module",
   "main": "index.js",
@@ -24,11 +24,12 @@
     "CHANGELOG.md"
   ],
   "engines": {
-    "node": "^22.19.0 || >=24.0.0"
+    "node": "^22.19.0 || >=24.0.0",
+    "dsh": "^0.3.0-rc.3"
   },
   "peerDependencies": {
-    "@deepseek-ai/dsh-llm": ">=0.1.7-rc.2",
-    "@deepseek-ai/dsh-tools": ">=0.1.7-rc.2"
+    "@deepseek-ai/dsh-llm": ">=0.3.0-rc.3",
+    "@deepseek-ai/dsh-tools": ">=0.3.0-rc.3"
   },
   "dsh": {
     "bundle": {
@@ -43,9 +44,7 @@
     },
     "compatibility": {
       "dshReleases": {
-        "0.1.7-rc.2": "compatible",
-        "0.2.0-rc.2": "compatible",
-        "0.2.1-rc.2": "compatible"
+        "0.3.0-rc.3": "compatible"
       }
     }
   },

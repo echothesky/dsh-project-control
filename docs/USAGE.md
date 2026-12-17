@@ -756,7 +756,7 @@ confined to the project.
 
 ### 14.3 Compatibility
 
-- Harness `0.1.7-rc.2` / `0.2.0-rc.2` / `0.2.1-rc.2`;
+- Harness `^0.3.0-rc.3` (declared in `engines.dsh`; verified on `0.3.0-rc.3`);
 - Node `^22.19.0 || >=24`;
 - Depends on Host-provided `@deepseek-ai/dsh-llm` and `@deepseek-ai/dsh-tools`
   (peerDependencies).

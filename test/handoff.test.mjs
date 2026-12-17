@@ -30,6 +30,14 @@ test('manual handoff is written per session, mirrored per module, and drives its
     injectResume: true,
   })
   assert.equal(result.path, 'handoff/sessions/session-first.md')
+  assert.deepEqual(Object.keys(result).sort(), [
+    'activeFiles',
+    'generated',
+    'nextStep',
+    'openQuestions',
+    'path',
+    'reason',
+  ])
 
   const sessionFile = join(project.dir, '.dsh', 'project', 'handoff', 'sessions', 'session-first.md')
   const moduleFile = join(project.dir, '.dsh', 'project', 'handoff', 'modules', 'alpha.md')

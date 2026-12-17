@@ -43,6 +43,14 @@ before(async () => {
     tags: [],
     module: 'none',
   })
+
+  await app.executeTool('project_remember', {
+    type: 'note',
+    title: '前端脚本入口记录',
+    body: '入口是打包后的 bundle.mjs，不包含业务数据。',
+    tags: [],
+    module: 'none',
+  })
 })
 
 after(async () => {
@@ -70,6 +78,17 @@ test('active status and freshness do not turn unrelated entries into hits', asyn
   assert.match(result.hits[0].title, /天气/)
 })
 
+test('short ASCII fragments do not make a multi-word query match unrelated identifiers', async () => {
+  const result = await app.executeTool('project_recall', {
+    query: '不含游戏本体 JS',
+    module: '*',
+  })
+  // The only active occurrence of "js" is inside the filename bundle.mjs.
+  // The meaningful Chinese fragment does not match any active entry.
+  assert.equal(result.total, 0)
+  assert.deepEqual(result.hits, [])
+})
+
 test('recall defaults to active entries and exposes archived history explicitly', async () => {
   const activeOnly = await app.executeTool('project_recall', {
     query: '旧约束',
@@ -89,10 +108,10 @@ test('recall defaults to active entries and exposes archived history explicitly'
     module: '*',
     status: 'any',
   })
-  assert.equal(anyStatus.total, 4)
+  assert.equal(anyStatus.total, 5)
   assert.ok(anyStatus.hits.some((hit) => hit.status === 'superseded'))
 
   const defaultAll = await app.executeTool('project_recall', { module: '*' })
-  assert.equal(defaultAll.total, 3)
+  assert.equal(defaultAll.total, 4)
   assert.ok(defaultAll.hits.every((hit) => hit.status === 'active'))
 })
