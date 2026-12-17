@@ -24,6 +24,12 @@ All notable changes to this project are documented here.
   globally shared legacy `handoff/latest.md`.
 - Compaction resume waits for the fresh handoff write, avoiding a race with the
   previous snapshot.
+- Brief, `/project` and exported skill summaries now count every entry type and
+  report total / active / inactive tallies consistently.
+- Updating a module or changing its explicit binding refreshes the
+  human-readable `brief.md` mirror.
+- `project_export` with `dryRun: true` reports that it would export files and
+  that nothing was written.
 
 ### Documentation
 

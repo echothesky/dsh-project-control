@@ -710,7 +710,9 @@ function projectSkill(project, modules, entries) {
     ),
     '# 项目记忆',
     `- 项目目录：${project.dir}`,
-    `- 条目：${counts.total}（决策 ${counts.decision} / 约束 ${counts.constraint} / 契约 ${counts.contract} / 问题 ${counts.question}）`,
+    `- 条目：共 ${counts.total}（活跃 ${counts.activeTotal} / 非活跃 ${counts.inactiveTotal}）· ` +
+      `活跃分类：决策 ${counts.decision} / 约束 ${counts.constraint} / 术语 ${counts.glossary} / ` +
+      `问题 ${counts.question} / 契约 ${counts.contract} / 笔记 ${counts.note}`,
     `- 模块：${modules.length > 0 ? modules.map((module) => `${module.id}(${module.status})`).join(', ') : '（无）'}`,
     '',
     '## 怎么用',
@@ -838,9 +840,23 @@ async function projectFor(cwd) {
 const briefCache = new Map()
 
 function countByType(entries) {
-  const counts = { total: entries.length, decision: 0, constraint: 0, glossary: 0, question: 0, contract: 0, note: 0 }
+  const counts = {
+    total: entries.length,
+    activeTotal: 0,
+    inactiveTotal: 0,
+    decision: 0,
+    constraint: 0,
+    glossary: 0,
+    question: 0,
+    contract: 0,
+    note: 0,
+  }
   for (const entry of entries) {
-    if (entry.status !== 'active') continue
+    if (entry.status !== 'active') {
+      counts.inactiveTotal += 1
+      continue
+    }
+    counts.activeTotal += 1
     if (Object.hasOwn(counts, entry.type)) counts[entry.type] += 1
   }
   return counts
@@ -1002,8 +1018,10 @@ async function buildBrief(project, config, binding = null) {
   blocks.push({
     priority: 9,
     text:
-      `索引：${counts.total} 条（决策 ${counts.decision} / 约束 ${counts.constraint} / 术语 ${counts.glossary} / ` +
-      `问题 ${counts.question}）· 用法：project_recall(query, type?, module?, limit?)`,
+      `索引：共 ${counts.total} 条（活跃 ${counts.activeTotal} / 非活跃 ${counts.inactiveTotal}）· ` +
+      `活跃分类：决策 ${counts.decision} / 约束 ${counts.constraint} / 术语 ${counts.glossary} / ` +
+      `问题 ${counts.question} / 契约 ${counts.contract} / 笔记 ${counts.note} · ` +
+      '用法：project_recall(query, type?, module?, limit?)',
   })
 
   const text = assembleBrief(blocks, config.maxBriefChars)
@@ -1043,6 +1061,12 @@ async function writeBriefFile(project, brief) {
   } catch {
     // brief.md is a human-readable mirror; failure is non-fatal
   }
+}
+
+async function refreshBriefMirror(project, config, binding) {
+  const brief = await buildBrief(project, config, binding)
+  if (brief !== null) await writeBriefFile(project, brief)
+  return brief
 }
 
 function renderInjection(brief, alreadyInjected) {
@@ -2351,6 +2375,7 @@ export function apply(ctx, rawConfig) {
           }
           await writeSessionBinding(project.dir, session.id, moduleId)
           const rebound = await resolveBinding(ctx, session, target)
+          await refreshBriefMirror(target, config, rebound)
           return {
             modules: [],
             binding: {
@@ -2420,6 +2445,7 @@ export function apply(ctx, rawConfig) {
         briefCache.delete(project.dir)
         scheduleAutoExport(ctx, config, { ...project, hasProject: true })
         const refreshed = await resolveBinding(ctx, session, { ...project, hasProject: true })
+        await refreshBriefMirror({ ...project, hasProject: true }, config, refreshed)
         const written = refreshed.modules.find((module) => module.id === id) ?? record
         return {
           modules: [],
@@ -2475,13 +2501,13 @@ export function apply(ctx, rawConfig) {
             hint: { type: 'string', required: true },
           },
         },
-        render: (_args, value) =>
+        render: (args, value) =>
           value.written.length === 0
             ? [{ type: 'text', text: value.hint }]
             : [
                 {
                   type: 'text',
-                  text: `Exported ${value.written.length} skill(s):\n${value.written
+                  text: `${args.dryRun === true ? 'Dry run — would export' : 'Exported'} ${value.written.length} skill(s):\n${value.written
                     .map((item) => `- ${item.name} → ${item.path}`)
                     .join('\n')}\n${value.hint}`,
                 },
@@ -2499,7 +2525,10 @@ export function apply(ctx, rawConfig) {
         const written = await exportSkills(project, modules, entries, args)
         return {
           written,
-          hint: 'The skill filesystem provider watches its roots, so new skills join the catalog on the next request; reload the page only if a UI skill list lags.',
+          hint:
+            args.dryRun === true
+              ? 'Dry run only: no files were written.'
+              : 'The skill filesystem provider watches its roots, so new skills join the catalog on the next request; reload the page only if a UI skill list lags.',
         }
       },
     }),
@@ -2549,7 +2578,9 @@ export function apply(ctx, rawConfig) {
       const counts = countByType(entries)
       const lines = [
         `Project memory: ${project.dir}`,
-        `Entries: ${counts.total} (decision ${counts.decision} / constraint ${counts.constraint} / glossary ${counts.glossary} / question ${counts.question})`,
+        `Entries: ${counts.total} (active ${counts.activeTotal} / inactive ${counts.inactiveTotal}; ` +
+          `active decision ${counts.decision} / constraint ${counts.constraint} / glossary ${counts.glossary} / ` +
+          `question ${counts.question} / contract ${counts.contract} / note ${counts.note})`,
         binding.module === null
           ? `Module: none (project-level session; modules: ${binding.modules.map((module) => module.id).join(', ') || 'none'})`
           : `Module: ${binding.module.id}${binding.module.title !== binding.module.id ? ` (${binding.module.title})` : ''} · bound by ${binding.source}`,
