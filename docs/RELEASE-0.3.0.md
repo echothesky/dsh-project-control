@@ -24,7 +24,7 @@
 ## 验证
 
 - `npm test`：17 条回归测试，覆盖关键词相关性、短 ASCII 片段、默认状态、模块隔离、会话/模块交接、旧交接兼容、周期性计数持久化、压缩交接时序、统计与导出、`dryRun`、`brief.md` 镜像和只读模式全文件不变性。
-- CI：GitHub Actions 在 Node 22 与 Node 24 上执行语法检查、manifest/locale 校验、资源存在性检查、`npm test` 和 `npm pack --dry-run`。
+- CI：GitHub Actions 在 Node 22 与 Node 24 上执行语法检查、manifest/locale 校验、资源存在性检查、`npm test` 和 `npm pack --dry-run`；本地也在 Node `22.24.0` 与 Node `24.21.0` 上验证 17/17 通过。
 - 运行中的 Harness `0.3.0-rc.3`（重载插件后实测）：简报显示模块地图与“共 5 条（活跃 4 / 非活跃 1）”；无关查询返回 0 条，`CheckJNI` 只在 `zombiefarm-re` 命中，`天气` 只在 `weather-trip` 命中；未绑定会话提示传 `module: "*"`；`project_export` 导出 4 个技能且 dry-run 明确提示未写盘；手动交接实际写到 `handoff/sessions/session-…md`。
 
 ## 安装

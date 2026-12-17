@@ -43,6 +43,8 @@ All notable changes to this project are documented here.
 - `readOnly: true` now blocks every write path: tools, slash commands, automatic
   handoffs, periodic counters and auto-export. Injection and recall still work,
   and `project_export` dry runs remain available for inspection.
+- The regression script uses Node's default per-file test isolation, which is
+  supported by both Node 22 and Node 24.
 
 ### Documentation
 
