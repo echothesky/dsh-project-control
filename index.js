@@ -762,7 +762,8 @@ async function exportSkills(project, modules, entries, options = {}) {
 
 const exportTimers = new Map()
 
-async function runAutoExport(ctx, project) {
+async function runAutoExport(ctx, project, config) {
+  if (config.readOnly) return
   if (!project.hasProject) return
   const modules = await modulesFor(project.dir)
   const entries = await readEntries(project.dir)
@@ -783,7 +784,7 @@ function scheduleAutoExport(ctx, config, project) {
   if (previous !== undefined) clearTimeout(previous)
   const timer = setTimeout(() => {
     exportTimers.delete(key)
-    void runAutoExport(ctx, project).catch((error) => {
+    void runAutoExport(ctx, project, config).catch((error) => {
       try {
         ctx.logger.warn('dsh-project: auto-export failed: %o', error)
       } catch {
@@ -1365,6 +1366,7 @@ async function writeHandoff(projectDir, sessionId, moduleId, text) {
 }
 
 async function performHandoff(ctx, config, session, agent, options = {}) {
+  assertWritable(config, 'handoff writes')
   const cwd = sessionCwd(ctx, session)
   if (cwd === null) throw new Error('cannot resolve the session working directory')
   const project = await projectFor(cwd)
@@ -1523,6 +1525,13 @@ function sessionCwd(ctx, session) {
 
 function emptyToolResult(name) {
   return { hits: [], total: 0, hint: `${name} requires an owning agent session.` }
+}
+
+/** Single guard for every tool/command path that persists project memory. */
+function assertWritable(config, feature) {
+  if (config.readOnly) {
+    throw new Error(`dsh-project is configured read-only; ${feature} is disabled`)
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -1780,10 +1789,12 @@ export function apply(ctx, rawConfig) {
         const state = stateFor(session)
         state.pendingResume = true
         state.turnsSinceHandoff = 0
-        void scheduleHandoff(session, ctx.agents.get(session.id), { reason: 'compaction' }, 'compaction')
+        if (!config.readOnly) {
+          void scheduleHandoff(session, ctx.agents.get(session.id), { reason: 'compaction' }, 'compaction')
+        }
         return
       }
-      if (event.type !== 'turn/end' || config.autoHandoff !== true) return
+      if (event.type !== 'turn/end' || config.autoHandoff !== true || config.readOnly) return
       const previousTurn = turnJobs.get(session.id) ?? Promise.resolve()
       const turnJob = previousTurn
         .catch(() => undefined)
@@ -1900,7 +1911,7 @@ export function apply(ctx, rawConfig) {
         ],
       },
       async execute(args, exec) {
-        if (config.readOnly) throw new Error('dsh-project is configured read-only; project_remember is disabled')
+        assertWritable(config, 'project_remember')
         const agent = exec.agent
         const session = agent?.session
         if (session === undefined || session === null) throw new Error('project_remember requires an owning agent session')
@@ -2144,7 +2155,7 @@ export function apply(ctx, rawConfig) {
         ],
       },
       async execute(args, exec) {
-        if (config.readOnly) throw new Error('dsh-project is configured read-only; project_handoff is disabled')
+        assertWritable(config, 'project_handoff')
         const agent = exec.agent
         const session = agent?.session
         if (session === undefined || session === null) throw new Error('project_handoff requires an owning agent session')
@@ -2373,6 +2384,7 @@ export function apply(ctx, rawConfig) {
           if (moduleId !== null && existing === undefined) {
             throw new Error(`unknown module "${id}"; known: ${binding.modules.map((module) => module.id).join(', ') || '(none)'}`)
           }
+          assertWritable(config, 'project_module bind')
           await writeSessionBinding(project.dir, session.id, moduleId)
           const rebound = await resolveBinding(ctx, session, target)
           await refreshBriefMirror(target, config, rebound)
@@ -2393,6 +2405,7 @@ export function apply(ctx, rawConfig) {
           if (existing === undefined) {
             throw new Error(`unknown module "${id}"; known: ${binding.modules.map((module) => module.id).join(', ') || '(none)'}`)
           }
+          assertWritable(config, 'project_module open')
           const opened = await openModuleSession(ctx, { ...project, hasProject: true }, existing, {
             worktree: args.worktree === true,
             agent: exec.agent,
@@ -2422,7 +2435,7 @@ export function apply(ctx, rawConfig) {
           }
         }
 
-        if (config.readOnly) throw new Error('dsh-project is configured read-only; project_module update is disabled')
+        assertWritable(config, 'project_module update')
         if (typeof args.path === 'string' && args.path.trim().length > 0) {
           const modulePath = resolve(project.root, args.path.trim())
           const relativePath = relative(project.root, modulePath)
@@ -2514,6 +2527,7 @@ export function apply(ctx, rawConfig) {
               ],
       },
       async execute(args, exec) {
+        if (args.dryRun !== true) assertWritable(config, 'project_export')
         const session = exec.agent?.session
         if (session === undefined || session === null) throw new Error('project_export requires an owning agent session')
         const cwd = sessionCwd(ctx, session)
@@ -2562,6 +2576,7 @@ export function apply(ctx, rawConfig) {
       if (raw === 'export' || raw.startsWith('export ')) {
         const targetArg = raw.split(/\s+/)[1] ?? 'all'
         try {
+          assertWritable(config, 'project export')
           const written = await exportSkills(project, binding.modules, entries, { target: targetArg })
           return {
             kind: 'success',
@@ -2653,6 +2668,9 @@ export function apply(ctx, rawConfig) {
         if (arg === undefined || arg.length === 0) {
           return { kind: 'error', text: 'Usage: /module use <id> | /module use none' }
         }
+        if (config.readOnly) {
+          return { kind: 'error', text: 'dsh-project is configured read-only; /module use is disabled' }
+        }
         if (arg === 'none') {
           await writeSessionBinding(project.dir, session.id, null)
           return { kind: 'success', text: 'Session binding cleared; the cwd rule applies again.' }
@@ -2681,6 +2699,7 @@ export function apply(ctx, rawConfig) {
           }
         }
         try {
+          assertWritable(config, '/module open')
           const opened = await openModuleSession(ctx, project, found, {
             worktree: withWorktree,
             agent: invocation?.agent,

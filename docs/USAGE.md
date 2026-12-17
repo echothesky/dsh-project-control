@@ -584,7 +584,7 @@ Configuration lives on the `dsh-project` bundle row:
 | `handoffEveryTurns` | 10 | Lower to 5 for long tasks |
 | `autoExport` | true | Disable if writes should not touch disk; export manually |
 | `autoExportDelayMs` | 1500 | Raise to 3000 for batch writes |
-| `readOnly` | false | Set true to keep the store read-only (injection/recall still work) |
+| `readOnly` | false | Set true for read/inject/recall only; blocks all tool, command and automatic memory writes (`project_export` dryRun still works) |
 
 ---
 

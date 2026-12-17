@@ -552,7 +552,7 @@ module: docs
 | `handoffEveryTurns` | 10 | 长任务可降到 5；短任务可保持 10 |
 | `autoExport` | true | 不想让写操作触发磁盘写入时可关掉，改手动导出 |
 | `autoExportDelayMs` | 1500 | 批量写入多时可加大到 3000，减少重复导出 |
-| `readOnly` | false | 让记忆库只读（只注入/检索，不写入）时设为 true |
+| `readOnly` | false | 设为 true 后只注入/检索：所有工具、命令和自动写入都被禁止（`project_export` 的 dryRun 仍可用） |
 
 ---
 

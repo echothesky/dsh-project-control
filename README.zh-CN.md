@@ -117,7 +117,7 @@ dsh plugin --profile web add /绝对路径/dsh-project
 | `handoffEveryTurns` | `10` | 周期性交接的轮次间隔 |
 | `autoExport` | `true` | 写入后自动重导出技能 |
 | `autoExportDelayMs` | `1500` | 去抖窗口（200–10000 毫秒） |
-| `readOnly` | `false` | 禁止工具写入 |
+| `readOnly` | `false` | 只注入/检索，禁止所有工具、命令和自动写入 |
 
 ## 文档
 

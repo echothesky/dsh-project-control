@@ -30,6 +30,9 @@ All notable changes to this project are documented here.
   human-readable `brief.md` mirror.
 - `project_export` with `dryRun: true` reports that it would export files and
   that nothing was written.
+- `readOnly: true` now blocks every write path: tools, slash commands, automatic
+  handoffs, periodic counters and auto-export. Injection and recall still work,
+  and `project_export` dry runs remain available for inspection.
 
 ### Documentation
 

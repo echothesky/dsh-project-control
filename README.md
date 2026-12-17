@@ -171,7 +171,7 @@ review, diff, version and hand-edit:
 | `handoffEveryTurns` | `10` | Turn interval for the periodic handoff |
 | `autoExport` | `true` | Re-export skills after writes |
 | `autoExportDelayMs` | `1500` | Debounce window (200–10000 ms) |
-| `readOnly` | `false` | Refuse writes from tools |
+| `readOnly` | `false` | Read/inject/recall only: block every tool, command and automatic memory write |
 
 ## Documentation
 
