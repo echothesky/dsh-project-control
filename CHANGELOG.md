@@ -2,6 +2,16 @@
 
 All notable changes to this project are documented here.
 
+## [Unreleased]
+
+### Fixed
+
+- Project memory mutations are serialized per project through a shared write
+  queue. Concurrent session bindings and entry writes can no longer lose each
+  other's updates.
+- Canonical files are written to a temporary sibling and atomically renamed;
+  failed atomic writes clean up their temporary file and propagate the error.
+
 ## [0.3.0] - 2026-12-17
 
 ### Added

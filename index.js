@@ -17,7 +17,7 @@
  */
 import { createHash, randomBytes, randomUUID } from 'node:crypto'
 import { execFile } from 'node:child_process'
-import { cp, mkdir, readFile, readdir, rename, stat, symlink, writeFile } from 'node:fs/promises'
+import { cp, mkdir, readFile, readdir, rename, rm, stat, symlink, writeFile } from 'node:fs/promises'
 import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path'
 import { promisify } from 'node:util'
 import { defineTool } from '@deepseek-ai/dsh-tools'
@@ -44,6 +44,44 @@ const MAX_BODY_CHARS = 4000
 const MAX_TAGS = 8
 const BRIEF_TTL_MS = 3000
 const ROOT_TTL_MS = 5000
+
+/** Per-project mutation queue; shared across plugin instances in one Host process. */
+const projectWriteQueues = new Map()
+
+function projectWriteKey(projectDir) {
+  const absolute = resolve(projectDir)
+  return process.platform === 'win32' ? absolute.toLowerCase() : absolute
+}
+
+/**
+ * Serialize a read-modify-write sequence for one project. Readers see complete
+ * files because canonical writes use atomic replace; writers queue per project.
+ */
+function withProjectWriteLock(projectDir, operation) {
+  const key = projectWriteKey(projectDir)
+  const previous = projectWriteQueues.get(key) ?? Promise.resolve()
+  const result = previous.catch(() => undefined).then(operation)
+  const tail = result.catch(() => undefined)
+  projectWriteQueues.set(key, tail)
+  void tail.finally(() => {
+    if (projectWriteQueues.get(key) === tail) projectWriteQueues.delete(key)
+  })
+  return result
+}
+
+/** Write a complete file beside the target, then replace it atomically. */
+async function writeAtomicFile(file, text) {
+  await mkdir(dirname(file), { recursive: true })
+  const temp = `${file}.${process.pid}.${randomBytes(4).toString('hex')}.tmp`
+  try {
+    await writeFile(temp, text, 'utf8')
+    await rename(temp, file)
+  } catch (error) {
+    await rm(temp, { force: true }).catch(() => undefined)
+    throw error
+  }
+  return file
+}
 
 // ---------------------------------------------------------------------------
 // small utilities
@@ -258,7 +296,7 @@ function catalogOf(entries) {
 
 async function writeCatalog(projectDir, entries) {
   try {
-    await writeFile(join(projectDir, 'catalog.json'), `${JSON.stringify(catalogOf(entries), null, 2)}\n`, 'utf8')
+    await writeAtomicFile(join(projectDir, 'catalog.json'), `${JSON.stringify(catalogOf(entries), null, 2)}\n`)
   } catch {
     // catalog is derived state; a failed write must not fail the tool call
   }
@@ -368,9 +406,8 @@ async function modulesFor(projectDir) {
 }
 
 async function writeModuleCard(projectDir, record) {
-  await mkdir(join(projectDir, 'modules'), { recursive: true })
   const file = join(projectDir, 'modules', `${record.id}.md`)
-  await writeFile(file, renderModuleFile({ ...record, updated: nowIso() }), 'utf8')
+  await writeAtomicFile(file, renderModuleFile({ ...record, updated: nowIso() }))
   moduleCache.delete(projectDir)
   return file
 }
@@ -392,15 +429,10 @@ async function writeSessionBinding(projectDir, sessionId, moduleId) {
   const sessions = await readSessionBindings(projectDir)
   if (moduleId === null) delete sessions[sessionId]
   else sessions[sessionId] = { module: moduleId, updated: nowIso() }
-  try {
-    await writeFile(
-      join(projectDir, 'sessions.json'),
-      `${JSON.stringify({ schemaVersion: 1, sessions }, null, 2)}\n`,
-      'utf8',
-    )
-  } catch {
-    // binding is a convenience override; failing to persist it keeps the cwd rule working
-  }
+  await writeAtomicFile(
+    join(projectDir, 'sessions.json'),
+    `${JSON.stringify({ schemaVersion: 1, sessions }, null, 2)}\n`,
+  )
 }
 
 /** Absolute directory depth when `cwd` lives under the module path, else -1. */
@@ -586,7 +618,7 @@ async function openModuleSession(ctx, project, module, options = {}) {
         // the explicit binding below still points the session at its module
       }
     }
-    await writeSessionBinding(project.dir, handle.agent.id, module.id)
+    await withProjectWriteLock(project.dir, () => writeSessionBinding(project.dir, handle.agent.id, module.id))
     return {
       sessionId: handle.agent.id,
       cwd: finalCwd,
@@ -742,18 +774,18 @@ async function exportSkills(project, modules, entries, options = {}) {
   }
   if (target === 'contracts' || target === 'all') skills.push(contractsSkill(entries, modules))
   if (target === 'project' || target === 'all') skills.push(projectSkill(project, modules, entries))
-  const written = []
-  for (const skill of skills) {
+  const written = skills.map((skill) => {
     const dir = join(project.root, SKILL_DIR, skill.name)
     const file = join(dir, 'SKILL.md')
     const path = relative(project.root, file).split('\\').join('/')
-    if (options.dryRun !== true) {
-      await mkdir(dir, { recursive: true })
-      await writeFile(file, skill.text, 'utf8')
-    }
-    written.push({ name: skill.name, path })
+    return { name: skill.name, path, file, text: skill.text }
+  })
+  if (options.dryRun !== true) {
+    await withProjectWriteLock(project.dir, async () => {
+      for (const item of written) await writeAtomicFile(item.file, item.text)
+    })
   }
-  return written
+  return written.map(({ name, path }) => ({ name, path }))
 }
 
 // ---------------------------------------------------------------------------
@@ -1058,7 +1090,7 @@ async function buildBrief(project, config, binding = null) {
 
 async function writeBriefFile(project, brief) {
   try {
-    await writeFile(join(project.dir, 'brief.md'), `${brief.text}\n`, 'utf8')
+    await writeAtomicFile(join(project.dir, 'brief.md'), `${brief.text}\n`)
   } catch {
     // brief.md is a human-readable mirror; failure is non-fatal
   }
@@ -1345,14 +1377,6 @@ async function buildHandoff(ctx, project, brief, session, agent, options) {
   }
 }
 
-async function writeAtomicFile(file, text) {
-  await mkdir(dirname(file), { recursive: true })
-  const temp = `${file}.${randomBytes(3).toString('hex')}.tmp`
-  await writeFile(temp, text, 'utf8')
-  await rename(temp, file)
-  return file
-}
-
 async function writeHandoff(projectDir, sessionId, moduleId, text) {
   const file = await writeAtomicFile(sessionHandoffFile(projectDir, sessionId), text)
   if (moduleId !== null && moduleId !== undefined) {
@@ -1370,26 +1394,28 @@ async function performHandoff(ctx, config, session, agent, options = {}) {
   const cwd = sessionCwd(ctx, session)
   if (cwd === null) throw new Error('cannot resolve the session working directory')
   const project = await projectFor(cwd)
-  await mkdir(join(project.dir, 'entries'), { recursive: true })
-  const target = { ...project, hasProject: true }
-  const binding = await resolveBinding(ctx, session, target)
-  const brief = await buildBrief(target, config, binding)
-  const result = await buildHandoff(ctx, target, brief, session, agent, { ...options, cwd, projectRoot: project.root })
-  const moduleId = brief?.module ?? null
-  const file = await writeHandoff(project.dir, session.id, moduleId, result.text)
-  const relPath = relative(project.dir, file).split('\\').join('/')
-  handoffMemory.set(session.id, {
-    ...result.meta,
-    session: session.id,
-    path: relPath,
-    displayPath: `${PROJECT_DIR}/${relPath}`,
+  return withProjectWriteLock(project.dir, async () => {
+    await mkdir(join(project.dir, 'entries'), { recursive: true })
+    const target = { ...project, hasProject: true }
+    const binding = await resolveBinding(ctx, session, target)
+    const brief = await buildBrief(target, config, binding)
+    const result = await buildHandoff(ctx, target, brief, session, agent, { ...options, cwd, projectRoot: project.root })
+    const moduleId = brief?.module ?? null
+    const file = await writeHandoff(project.dir, session.id, moduleId, result.text)
+    const relPath = relative(project.dir, file).split('\\').join('/')
+    handoffMemory.set(session.id, {
+      ...result.meta,
+      session: session.id,
+      path: relPath,
+      displayPath: `${PROJECT_DIR}/${relPath}`,
+    })
+    stateFor(session).turnsSinceHandoff = 0
+    await writeTurnCount(project.dir, session.id, 0)
+    return {
+      ...result.meta,
+      path: relPath,
+    }
   })
-  stateFor(session).turnsSinceHandoff = 0
-  await writeTurnCount(project.dir, session.id, 0)
-  return {
-    ...result.meta,
-    path: relPath,
-  }
 }
 
 function renderResume(brief, handoff, config) {
@@ -1813,17 +1839,22 @@ export function apply(ctx, rawConfig) {
           const cwd = sessionCwd(ctx, session)
           if (cwd === null) return
           const project = await projectFor(cwd)
-          if (state.turnsSinceHandoff === null) {
-            state.turnsSinceHandoff = await readTurnCount(project.dir, session.id)
+          const due = await withProjectWriteLock(project.dir, async () => {
+            if (state.turnsSinceHandoff === null) {
+              state.turnsSinceHandoff = await readTurnCount(project.dir, session.id)
+            }
+            state.turnsSinceHandoff += 1
+            if (state.turnsSinceHandoff < config.handoffEveryTurns) {
+              await writeTurnCount(project.dir, session.id, state.turnsSinceHandoff)
+              return false
+            }
+            state.turnsSinceHandoff = 0
+            await writeTurnCount(project.dir, session.id, 0)
+            return true
+          })
+          if (due) {
+            await scheduleHandoff(session, ctx.agents.get(session.id), { reason: 'turns' }, 'periodic')
           }
-          state.turnsSinceHandoff += 1
-          if (state.turnsSinceHandoff < config.handoffEveryTurns) {
-            await writeTurnCount(project.dir, session.id, state.turnsSinceHandoff)
-            return
-          }
-          state.turnsSinceHandoff = 0
-          await writeTurnCount(project.dir, session.id, 0)
-          await scheduleHandoff(session, ctx.agents.get(session.id), { reason: 'turns' }, 'periodic')
         })
         .catch((error) => {
           try {
@@ -1929,50 +1960,52 @@ export function apply(ctx, rawConfig) {
         if (cwd === null) throw new Error('project_remember cannot resolve the session working directory')
         const type = ENTRY_TYPES.includes(args.type) ? args.type : 'note'
         const project = await projectFor(cwd)
-        const binding = await resolveBinding(ctx, session, project)
-        const moduleId = chooseModuleId(binding, args.module)
-        await mkdir(join(project.dir, 'entries', type), { recursive: true })
+        return withProjectWriteLock(project.dir, async () => {
+          const binding = await resolveBinding(ctx, session, { ...project, hasProject: true })
+          const moduleId = chooseModuleId(binding, args.module)
+          await mkdir(join(project.dir, 'entries', type), { recursive: true })
 
-        const id = mintId(type)
-        const now = nowIso()
-        const record = {
-          id,
-          type,
-          title: clip(args.title, MAX_TITLE_CHARS),
-          status: ['active', 'rejected', 'proposed', 'breaking'].includes(args.status) ? args.status : 'active',
-          tags: normalizedList(args.tags, MAX_TAGS),
-          created: now,
-          updated: now,
-          supersedes: normalizedIdList(args.supersedes),
-          superseded_by: null,
-          scope: normalizedList(args.scope, 8),
-          module: moduleId,
-          body: String(args.body ?? '').slice(0, MAX_BODY_CHARS),
-        }
-        const file = join(project.dir, 'entries', type, `${id}.md`)
-        await writeFile(file, renderEntry(record), 'utf8')
+          const id = mintId(type)
+          const now = nowIso()
+          const record = {
+            id,
+            type,
+            title: clip(args.title, MAX_TITLE_CHARS),
+            status: ['active', 'rejected', 'proposed', 'breaking'].includes(args.status) ? args.status : 'active',
+            tags: normalizedList(args.tags, MAX_TAGS),
+            created: now,
+            updated: now,
+            supersedes: normalizedIdList(args.supersedes),
+            superseded_by: null,
+            scope: normalizedList(args.scope, 8),
+            module: moduleId,
+            body: String(args.body ?? '').slice(0, MAX_BODY_CHARS),
+          }
+          const file = join(project.dir, 'entries', type, `${id}.md`)
+          await writeAtomicFile(file, renderEntry(record))
 
-        if (record.supersedes.length > 0) await markSuperseded(project.dir, record.supersedes, id)
+          if (record.supersedes.length > 0) await markSuperseded(project.dir, record.supersedes, id)
 
-        const entries = await readEntries(project.dir)
-        await writeCatalog(project.dir, entries)
-        briefCache.delete(project.dir)
-        rootCache.delete(resolve(cwd))
+          const entries = await readEntries(project.dir)
+          await writeCatalog(project.dir, entries)
+          briefCache.delete(project.dir)
+          rootCache.delete(resolve(cwd))
 
-        const updatedProject = { ...project, hasProject: true }
-        const updatedBinding = await resolveBinding(ctx, session, updatedProject)
-        const brief = await buildBrief(updatedProject, config, updatedBinding)
-        if (brief !== null) await writeBriefFile(updatedProject, brief)
-        scheduleAutoExport(ctx, config, updatedProject)
+          const updatedProject = { ...project, hasProject: true }
+          const updatedBinding = await resolveBinding(ctx, session, updatedProject)
+          const brief = await buildBrief(updatedProject, config, updatedBinding)
+          if (brief !== null) await writeBriefFile(updatedProject, brief)
+          scheduleAutoExport(ctx, config, updatedProject)
 
-        return {
-          id,
-          path: recordPath(project.dir, file),
-          type,
-          entries: entries.length,
-          briefChars: brief?.briefChars ?? 0,
-          module: moduleId ?? '',
-        }
+          return {
+            id,
+            path: recordPath(project.dir, file),
+            type,
+            entries: entries.length,
+            briefChars: brief?.briefChars ?? 0,
+            module: moduleId ?? '',
+          }
+        })
       },
     }),
   )
@@ -2409,9 +2442,12 @@ export function apply(ctx, rawConfig) {
             throw new Error(`unknown module "${id}"; known: ${binding.modules.map((module) => module.id).join(', ') || '(none)'}`)
           }
           assertWritable(config, 'project_module bind')
-          await writeSessionBinding(project.dir, session.id, moduleId)
-          const rebound = await resolveBinding(ctx, session, target)
-          await refreshBriefMirror(target, config, rebound)
+          const rebound = await withProjectWriteLock(project.dir, async () => {
+            await writeSessionBinding(project.dir, session.id, moduleId)
+            const resolved = await resolveBinding(ctx, session, target)
+            await refreshBriefMirror(target, config, resolved)
+            return resolved
+          })
           return {
             modules: [],
             binding: {
@@ -2478,11 +2514,14 @@ export function apply(ctx, rawConfig) {
           nextStep: typeof args.nextStep === 'string' ? clip(args.nextStep, 200) : (existing?.nextStep ?? ''),
           updated: nowIso(),
         }
-        await writeModuleCard(project.dir, record)
-        briefCache.delete(project.dir)
+        const refreshed = await withProjectWriteLock(project.dir, async () => {
+          await writeModuleCard(project.dir, record)
+          briefCache.delete(project.dir)
+          const resolved = await resolveBinding(ctx, session, { ...project, hasProject: true })
+          await refreshBriefMirror({ ...project, hasProject: true }, config, resolved)
+          return resolved
+        })
         scheduleAutoExport(ctx, config, { ...project, hasProject: true })
-        const refreshed = await resolveBinding(ctx, session, { ...project, hasProject: true })
-        await refreshBriefMirror({ ...project, hasProject: true }, config, refreshed)
         const written = refreshed.modules.find((module) => module.id === id) ?? record
         return {
           modules: [],
@@ -2695,19 +2734,31 @@ export function apply(ctx, rawConfig) {
         if (config.readOnly) {
           return { kind: 'error', text: 'dsh-project is configured read-only; /module use is disabled' }
         }
-        if (arg === 'none') {
-          await writeSessionBinding(project.dir, session.id, null)
-          return { kind: 'success', text: 'Session binding cleared; the cwd rule applies again.' }
-        }
-        const found = binding.modules.find((module) => module.id === arg)
-        if (found === undefined) {
-          return {
-            kind: 'error',
-            text: `Unknown module "${arg}". Known: ${binding.modules.map((module) => module.id).join(', ') || '(none)'}`,
+        try {
+          if (arg === 'none') {
+            await withProjectWriteLock(project.dir, async () => {
+              await writeSessionBinding(project.dir, session.id, null)
+              const resolved = await resolveBinding(ctx, session, project)
+              await refreshBriefMirror(project, config, resolved)
+            })
+            return { kind: 'success', text: 'Session binding cleared; the cwd rule applies again.' }
           }
+          const found = binding.modules.find((module) => module.id === arg)
+          if (found === undefined) {
+            return {
+              kind: 'error',
+              text: `Unknown module "${arg}". Known: ${binding.modules.map((module) => module.id).join(', ') || '(none)'}`,
+            }
+          }
+          await withProjectWriteLock(project.dir, async () => {
+            await writeSessionBinding(project.dir, session.id, found.id)
+            const resolved = await resolveBinding(ctx, session, project)
+            await refreshBriefMirror(project, config, resolved)
+          })
+          return { kind: 'success', text: `Bound this session to ${found.id} (${found.title}).` }
+        } catch (error) {
+          return { kind: 'error', text: `Binding failed: ${error instanceof Error ? error.message : String(error)}` }
         }
-        await writeSessionBinding(project.dir, session.id, found.id)
-        return { kind: 'success', text: `Bound this session to ${found.id} (${found.title}).` }
       }
 
       if (verb === 'open') {
@@ -2774,13 +2825,17 @@ function clampInt(value, fallback, min, max) {
 async function markSuperseded(projectDir, ids, newId) {
   const entries = await readEntries(projectDir)
   const now = nowIso()
+  const failures = []
   for (const entry of entries) {
     if (!ids.includes(entry.id)) continue
     try {
       const updated = { ...entry, status: 'superseded', updated: now, superseded_by: newId }
-      await writeFile(entry.file, renderEntry(updated), 'utf8')
-    } catch {
-      // superseding is best-effort; the new entry is already durable
+      await writeAtomicFile(entry.file, renderEntry(updated))
+    } catch (error) {
+      failures.push(`${entry.id}: ${error instanceof Error ? error.message : String(error)}`)
     }
+  }
+  if (failures.length > 0) {
+    throw new Error(`Entry ${newId} was saved, but marking superseded entries failed: ${failures.join('; ')}`)
   }
 }
