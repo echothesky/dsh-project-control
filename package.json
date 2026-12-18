@@ -1,6 +1,6 @@
 {
   "name": "dsh-project-control",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Durable project memory for DeepSeek Harness: layered brief injection, decision/constraint/contract store with keyword recall, compaction handoff, module binding, on-demand skill export, and a Web board.",
   "type": "module",
   "main": "index.js",

@@ -139,7 +139,8 @@ dsh plugin --profile web add /绝对路径/dsh-project
   [P0.5](https://github.com/echothesky/dsh-project-control/blob/main/docs/P0.5-verification.md)、
   [P3](https://github.com/echothesky/dsh-project-control/blob/main/docs/P3-verification.md)、
   [P4 worktree](https://github.com/echothesky/dsh-project-control/blob/main/docs/P4-worktree-verification.md)
-- [0.3.0 发布说明](https://github.com/echothesky/dsh-project-control/blob/main/docs/RELEASE-0.3.0.md)、
+- [0.4.0 发布说明](https://github.com/echothesky/dsh-project-control/blob/main/docs/RELEASE-0.4.0.md)、
+  [0.3.0 发布说明](https://github.com/echothesky/dsh-project-control/blob/main/docs/RELEASE-0.3.0.md)、
   [0.2.0 发布说明](https://github.com/echothesky/dsh-project-control/blob/main/docs/RELEASE-0.2.0.md)、
   [变更日志](https://github.com/echothesky/dsh-project-control/blob/main/CHANGELOG.md)
 

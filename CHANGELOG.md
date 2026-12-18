@@ -2,7 +2,15 @@
 
 All notable changes to this project are documented here.
 
-## [Unreleased]
+## [0.4.0] - 2026-12-18
+
+### Changed
+
+- Automatic recall is enabled by default (`autoRecall: true`) and can be
+  disabled or budgeted with `autoRecallMaxHits` / `autoRecallChars`.
+- Subagent sessions are no longer skipped: they now receive a read-only
+  inherited brief and inherited-scope recall. Side conversations and rewind
+  children keep the previous no-injection behavior.
 
 ### Fixed
 

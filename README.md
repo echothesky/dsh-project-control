@@ -213,7 +213,8 @@ review, diff, version and hand-edit:
   [P0.5](https://github.com/echothesky/dsh-project-control/blob/main/docs/P0.5-verification.md),
   [P3](https://github.com/echothesky/dsh-project-control/blob/main/docs/P3-verification.md),
   [P4 worktree](https://github.com/echothesky/dsh-project-control/blob/main/docs/P4-worktree-verification.md)
-- [Release notes 0.3.0](https://github.com/echothesky/dsh-project-control/blob/main/docs/RELEASE-0.3.0.md),
+- [Release notes 0.4.0](https://github.com/echothesky/dsh-project-control/blob/main/docs/RELEASE-0.4.0.md),
+  [0.3.0](https://github.com/echothesky/dsh-project-control/blob/main/docs/RELEASE-0.3.0.md),
   [0.2.0](https://github.com/echothesky/dsh-project-control/blob/main/docs/RELEASE-0.2.0.md),
   [Changelog](https://github.com/echothesky/dsh-project-control/blob/main/CHANGELOG.md)
 
