@@ -265,6 +265,7 @@ project-memory/SKILL.md     工具/命令/目录使用说明
 ```
 
 只有名称+描述常驻技能目录；正文在模型调用 `skill` 工具时加载。写入条目或模块后会自动去抖重导出（默认 1.5s）。
+插件还注册显式 `dsh-project-control-skills` provider：从查询 cwd 向上找最近的 `.git` 或 `.dsh/project`，扫描该根下 `.dsh/skills`，因此无 `.git` 标记的嵌套会话仍能发现导出技能；结果为故意非缓存，直接重导出后立即生效。
 
 ### 4.7 数据即文件
 
@@ -274,6 +275,8 @@ project-memory/SKILL.md     工具/命令/目录使用说明
 | `.dsh/project/entries/<type>/<id>.md` | 条目 |
 | `.dsh/project/modules/<id>.md` | 模块卡 |
 | `.dsh/project/sessions.json` | 会话→模块的显式绑定 |
+| `.dsh/project/worktrees.json` | 追踪的隔离 worktree：会话、模块、分支、路径、基准提交 |
+| `.dsh/project/.write.lock` | 跨进程写锁租约（释放后移除的瞬态文件） |
 | `.dsh/project/handoff/sessions/<session>.md` | 会话级交接（权威来源） |
 | `.dsh/project/handoff/sessions/<session>.turns.json` | 周期性交接的持久化计数 |
 | `.dsh/project/handoff/modules/<module>.md` | 模块最新交接镜像 |
@@ -281,8 +284,10 @@ project-memory/SKILL.md     工具/命令/目录使用说明
 | `.dsh/project/brief.md` | 当前简报的人类可读镜像 |
 | `.dsh/project/cache/search-index-v1.json` | 派生 BM25F 索引，删除即重建 |
 | `.dsh/project/cache/auto-recall-stats.json` | 自动召回观测统计（派生） |
+| `.dsh/project/cache/brief-history.json` | 隐私安全简报变化摘要（只有计数/id/截断标题） |
 | `.dsh/project/usage.json` | `accessCount` / `lastUsedAt` 旁路统计，不改写条目 |
 | `.dsh/project/reviews/<backupId>/` | 可选归档备份与恢复 manifest |
+| `.dsh/backups/project-control-migrate-*/` | `project_migrate` apply 创建的迁移前备份与 manifest |
 | `.dsh/skills/` | 导出的技能 |
 
 项目根 = 最近的、包含 `.git` 或已存在 `.dsh/project` 的祖先目录；都没有时用会话 cwd。
@@ -369,8 +374,11 @@ project-memory/SKILL.md     工具/命令/目录使用说明
 | `update` | `id` + 任意字段 | 新建或更新模块卡 |
 | `bind` | `id` 或 `"none"` | 显式绑定/解绑当前会话 |
 | `open` | `id`、`worktree?` | 新建模块会话（可选 Git worktree 隔离） |
+| `worktrees` | — | 列出追踪的 worktree 及 exists/dirty/live/stale/age 标记 |
+| `close` | `id`（模块 id）或 `sessionId`，可选 `force` | 关闭一个追踪 worktree；脏/活跃默认拒绝 |
 
 `update` 可写字段：`title`、`path`、`owner`、`status`（planned/active/paused/done）、`deps`、`goal`、`contract`、`nextStep`、`tags`。`deps` 必须指向已有模块；自依赖与环依赖会带完整路径报错且不改写模块卡；`list` 会附带手工编辑造成的依赖错误。
+`worktrees` 在 `.dsh/project/worktrees.json` 记录 sessionId、模块、分支、checkout 路径、基准提交与创建时间。`close` 先检查 `git status`（忽略插件自有的 `.dsh` 记忆挂载），发现未提交改动或会话仍活跃时默认拒绝（需显式 `force: true`）；随后执行 `git worktree remove`（仅 force 时强制）和非强制 `git branch -d`，所以未合并的分支历史会保留。若路径已消失则清理陈旧 worktree 管理元数据；同一模块有多个追踪项时必须传 `sessionId`。
 
 示例：
 
@@ -413,6 +421,14 @@ project-memory/SKILL.md     工具/命令/目录使用说明
 
 预览始终可用，列出候选 id 与命中规则。`apply` / `restore` 需要 `reviewEnabled: true` 且为可写会话，只读/子代理会被拒绝。`apply` 先把选中文件完整复制到 `.dsh/project/reviews/<backupId>/entries/...` 并写 `manifest.json`，再从权威 `entries/` 移除；`restore` 遇到同名但内容不同的文件会拒绝，成功后写回原条目并保留备份/manifest 供审计。
 
+### 5.8 `project_migrate`
+
+| 参数 | 说明 |
+|---|---|
+| `action` | `report`（默认，只读）/ `apply` |
+
+检查 `sessions.json`、`catalog.json`、`usage.json`、`cache/auto-recall-stats.json`、`cache/brief-history.json` 与派生检索索引是否缺失/旧版/过时 `schemaVersion`。`report` 返回文件列表与变更但不写盘。`apply` 需要可写会话，先把每个受影响文件复制到 `.dsh/backups/project-control-migrate-*/` 并写 manifest，再原子写入当前 `schemaVersion: 1` 文件（旧版派生检索索引删除重建）。过程幂等，已最新的状态报告无需迁移。
+
 ---
 
 ## 6. 命令参考
@@ -431,6 +447,8 @@ project-memory/SKILL.md     工具/命令/目录使用说明
 | `/module use none` | 清除显式绑定（回到 cwd 规则） |
 | `/module open <id>` | 新开一个绑定到该模块的会话 |
 | `/module open <id> --worktree` | 在独立 Git worktree 中打开模块会话 |
+| `/module worktrees` | 列出追踪的 worktree、live/dirty/stale 状态与年龄 |
+| `/module close <模块\|sessionId> [--force]` | 关闭追踪 worktree；执行脏/活跃保护 |
 
 命令只作用于当前会话，不创建模型消息。
 
@@ -446,13 +464,15 @@ project-memory/SKILL.md     工具/命令/目录使用说明
 - **最近交接卡**：生成时间、reason、下一步、活跃文件；
 - **模块依赖图**：按模块 `deps` 绘制 SVG 节点/箭头；breaking 契约提供方红色、位于破坏性依赖链上的模块高亮，并列出受影响的链路与契约；环依赖、自依赖、悬空依赖显示在红色错误框；
 - **自动召回面板**：显示开关、max hits/chars/min score/log 标记，以及检查、含关键词、注入提醒、条目数、零命中、去重跳过、压缩后恢复统计；列出最近注入条目 id、score 与来源字段名（不展示原始提示词）；
+- **最近简报变化**：显示时间、form（`brief`/`brief-update`/`resume`）、字数、活跃计数，以及决策/问题/契约标题的增删；旁路文件永不保存正文或置顶 `brief.notes.md` 文本；
+- **编辑表单**：新增条目、编辑、取代、否决、恢复、标记过时、预览 diff、保存/取消、重新导出技能。表单可编辑类型/状态/模块、标题/正文 Markdown、标签/scope 列表、置信度、复查/过期时间及契约结构化字段。取代会创建新条目指向旧 id 并把旧条目标记 superseded；
 - **搜索框**：匹配 id/标题/摘要/标签/模块/key/scope；
 - **类型筛选**：全部、决策、约束、术语、问题、契约、笔记；
 - **模块筛选**：全部模块 / 单个模块；
 - **条目行**：类型/状态/模块徽章、id、更新时间、标签、`scope`、置信度、复查/过期时间（到期/已过期高亮）、召回次数与最近使用时间、摘要；点击展开结构化契约字段与完整正文；
 - **刷新按钮**：重新拉取。
 
-面板是**只读**的：写入仍通过工具或命令。数据来自 Host 的 `/dsh-project/api/*`。
+读取路由保持只读；写入经 `POST /dsh-project/api/mutate`，JSON 形如 `{sessionId, action, id?, entry?, target?, ...}`，action 支持 `preview`、`create`、`update`、`reject`、`restore`、`mark-stale`、`supersede`、`export`。预览返回逐行 diff 不落盘。DSH WebServer 已用 HttpOnly Cookie + Host/Origin/Sec-Fetch-Site 保护全部路由（显式 `auth: 'required'`）；写 handler 额外要求 owner peer、精确 JSON Content-Type、64 KiB 请求体上限及同源 `x-dsh-project-api: mutate` 请求头，并复用 `assertWritable`（只读/子代理写操作 403）、项目内队列+跨进程锁与原子写。浏览器不能提交项目根或文件路径。数据来自 Host `/dsh-project/api/*`。
 
 首次安装后标签不出现 → 重启一次应用；之后 bundle 内容更新 → 刷新页面。
 
@@ -460,7 +480,7 @@ project-memory/SKILL.md     工具/命令/目录使用说明
 
 ## 8. 手工编辑与文件格式
 
-所有文件都可以手工编辑，但注意：**手工编辑不会触发自动导出**，需要执行 `/project export` 或让模型调用 `project_export`。
+所有文件都可以手工编辑。`watchProjectFiles: true`（默认）时递归监听器会在条目、模块、`brief.notes.md`、`sessions.json` 或交接文件直接变化后失效简报/模块/检索缓存，并在 `autoExport` 开启时安排自动导出。若运行时/平台不支持递归监听，TTL 与 mtime/size 对账仍会在下次查询看到修改，但不会立即自动导出，可执行 `/project export` 或调用 `project_export`。
 
 ### 8.1 brief.notes.md
 
@@ -614,6 +634,7 @@ confidence: 0.9
     autoRecallMinScore: 4
     autoRecallLog: false
     autoRecallStats: true
+    briefHistory: true
     subagentBriefChars: 600
     searchIndex: true
     usageTracking: true
@@ -621,6 +642,8 @@ confidence: 0.9
     reviewConfidenceThreshold: 0.4
     auditStaleDays: 180
     auditNoteAgeDays: 30
+    worktreeAutoCleanupDays: 0
+    watchProjectFiles: true
     readOnly: false
 ```
 
@@ -639,6 +662,7 @@ confidence: 0.9
 | `autoRecallMinScore` | 4 | 想压掉仅正文命中噪声可升到 6–8；过稀才降到 2–3；scope 命中加 8 |
 | `autoRecallLog` | false | 开启后每次检查输出 info 日志：tokens 数、命中 id、score 来源字段 |
 | `autoRecallStats` | true | 将派生统计写入 `cache/auto-recall-stats.json`；设 false 关闭写入 |
+| `briefHistory` | true | 将隐私安全简报摘要写入 `cache/brief-history.json`；设 false 关闭 |
 | `subagentBriefChars` | 600 | 子代理/团队继承只读简报的字符预算（不超过 `maxBriefChars`） |
 | `searchIndex` | true | 本地 BM25F 索引；设 false 可强制回退 Markdown 扫描用于排障 |
 | `usageTracking` | true | 维护 `usage.json` 的 `accessCount` / `lastUsedAt`，不会改写条目内容 |
@@ -646,6 +670,8 @@ confidence: 0.9
 | `reviewConfidenceThreshold` | 0.4 | 活跃条目置信度低于该值时成为 `low-confidence` 归档候选 |
 | `auditStaleDays` | 180 | `stale-active` 审计天数阈值 |
 | `auditNoteAgeDays` | 30 | 活跃笔记 `unarchived-note` 审计及 `stale-note` 归档规则天数阈值 |
+| `worktreeAutoCleanupDays` | 0 | >0 时按小时间隔自动关闭超过该天数的非活跃、干净追踪 worktree；脏项保留 |
+| `watchProjectFiles` | true | 递归监听直接编辑并失效缓存/触发自动导出 |
 | `readOnly` | false | 设为 true 后只注入/检索：所有工具、命令和自动写入都被禁止（`project_export` 的 dryRun 仍可用） |
 
 ---
@@ -774,6 +800,8 @@ confidence: 0.9
 - **卸载插件**：数据保留。
 - **重建索引**：删除 `catalog.json`、`.dsh/project/cache/`、`.dsh/project/usage.json` 与 `.dsh/skills/` 后重新导出即可；召回会按需从 Markdown 重建 BM25F 索引，面板统计也会重新累计，权威条目文件不受影响。
 - **归档回滚**：归档批次及其 manifest 在 `.dsh/project/reviews/`；在 `reviewEnabled: true` 时用 `project_review` 或 `/project restore <backupId>` 恢复。确认无需回滚前不要删除 `reviews/`。
+- **Schema 迁移**：先 `project_migrate({action:"report"})` 查看；`apply` 先把每个旧/过时状态或缓存文件备份到 `.dsh/backups/project-control-migrate-*/`，再写入 `schemaVersion: 1`。`catalog.json`、`usage.json`、召回统计、简报历史与检索索引都是派生状态；权威 Markdown 条目无需补字段。
+- **跨进程锁**：`.write.lock` JSON 租约记录 pid/host/token，持有者定时刷新 mtime；默认等待最多 30 秒，超过 120 秒未刷新的租约按陈旧改名回收。存在 `ctx.fs` 时项目内容读取/列目录/原子写/删除走其解析后的 `sandboxPolicy`；Node `fs` 仅保留回退，并仍负责 fs 接口没有的锁 `open(wx)`、建目录、symlink/copy 原语。
 
 ---
 
@@ -788,11 +816,14 @@ confidence: 0.9
 │   ├── entries/{decision,constraint,glossary,question,contract,note}/
 │   ├── modules/
 │   ├── sessions.json
+│   ├── worktrees.json
+│   ├── .write.lock（瞬态）
 │   ├── handoff/sessions/<session>.md
 │   ├── handoff/sessions/<session>.turns.json
 │   ├── handoff/modules/<module>.md
 │   ├── cache/search-index-v1.json
 │   ├── cache/auto-recall-stats.json
+│   ├── cache/brief-history.json
 │   ├── usage.json
 │   ├── reviews/<backupId>/manifest.json + entries/...
 │   ├── catalog.json
@@ -803,14 +834,15 @@ confidence: 0.9
     └── project-memory/SKILL.md
 ```
 
-### 14.2 HTTP API（面板使用，只读）
+### 14.2 HTTP API（面板使用）
 
 | 路由 | 参数 | 返回 |
 |---|---|---|
 | `GET /dsh-project/api/state` | `sessionId` | 项目目录、条目计数、条目列表（含生命周期/契约/访问统计字段）、模块（含 deps/tags）、绑定、简报、交接、`graph`（节点/边/breakingChains/errors）与 `autoRecall` 统计/配置 |
 | `GET /dsh-project/api/entry` | `sessionId`、`path=entries/<type>/<id>.md` | 条目正文 |
+| `POST /dsh-project/api/mutate` | JSON 请求体 `{sessionId, action, ...}`；请求头 `content-type: application/json`、`x-dsh-project-api: mutate`；owner 登录 Cookie | `{ok:true, action, applied, id?, entry?, diff?, summary?, written?, ...}` 或 JSON 错误 |
 
-仅在组合挂载了 `webServer` 时注册；路径经过白名单与项目内相对路径校验。
+仅在组合挂载了 `webServer` 时注册；路径经过白名单与项目内相对路径校验。`mutate` 要求 owner peer、请求体不超过 64 KiB，只把校验后的字段交给共享 mutation service。
 
 ### 14.3 兼容性
 

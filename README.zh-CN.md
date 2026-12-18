@@ -26,12 +26,15 @@
 - **本地 BM25F 检索索引**：标题、标签、模块、正文字段加权；中文 unigram/bigram、ASCII 词元；按文件 mtime+size 增量更新。索引是派生缓存 `.dsh/project/cache/search-index-v1.json`，可随时删除重建/损坏自动重建，`searchIndex: false` 或索引不可用时回退原始 Markdown 扫描；整词门控保留原有短语命中语义。
 - **自动召回**：每步执行前，按当前用户消息以及条目的 `scope`（模块 id、路径前缀、路径 glob 或 `tag:<模块标签>`）匹配活跃记忆，并注入一小段独立预算的提醒。默认开启，可用 `autoRecall`、`autoRecallMaxHits`、`autoRecallChars`、`autoRecallMinScore` 调整或关闭；`autoRecallLog` 可输出命中条目/score 来源，可选统计记录检查、注入、零命中、去重跳过、压缩后恢复及逐条 score 来源。
 - **子代理/团队继承**：subagent 与 AgentTeams 成员会继承父会话的模块绑定（父会话不在线时也读取其持久化的显式绑定），获得较小预算的只读简报，并可只读检索记忆；所有记忆写入和模块修改都会被拒绝，发现的新事实正常回报父会话/团队。
+- **可编辑 Web 看板与受保护写 API**：面板支持新增、编辑、取代、否决、恢复 rejected/proposed、标记过时、保存前预览逐行 diff、手动重新导出；`POST /dsh-project/api/mutate` 强制已认证 owner peer、严格 JSON Content-Type、有界请求体，并复用工具层相同的 `assertWritable`（只读与子代理写操作 403，预览可用）、项目写队列/租约与原子替换、字段校验。
 - **压缩交接**：`compaction/end` 时写会话级交接快照，下一次请求注入 resume 简报；绑定模块的会话还会镜像到模块级文件，供同模块的新会话续作。摘要可能遗忘，文件不会。
 - **模块化**：模块卡、按工作目录自动绑定会话、模块级检索，一条命令打开隔离的模块会话。
 - **契约**：`proposed` / `active` / `breaking` 三种状态；依赖模块的破坏性契约会出现在简报和交接里。契约可带结构化字段 `key` / `version` / `breaking` 摘要 / `migration` 迁移步骤，同时保留自由正文；`project-contracts` 技能按模块依赖拓扑稳定输出。模块 `deps` 必须指向已有模块，自依赖与环依赖会被拒绝并给出完整路径。
 - **记忆生命周期与治理**：条目可带 `reviewAfter`、`expiresAt`、`confidence`。过期条目默认不进入简报、普通召回与自动召回，但文件保留在磁盘并可用显式 `status` 检索/审计。`project_audit` / `/project doctor` 只读报告过期、待复查、陈旧、重复/近重复正文、断裂的 supersedes 链接、空正文、孤立/未知模块及非法依赖图；可选 `project_review` / `/project prune` 按明确规则归档并保留完整备份与 manifest，可回滚，归档/恢复默认关闭（需 `reviewEnabled: true`）。
-- **按需技能**：把记忆库导出为 `.dsh/skills/*/SKILL.md`，常驻只有名称与描述，正文通过 `skill` 工具按需加载；写入后自动去抖重导出。
-- **Web 看板**：会话内「项目记忆」标签页，支持条目列表、搜索过滤、正文展开、生命周期/访问统计元数据与当前会话/模块交接；新增自动召回统计面板，以及 SVG 模块依赖图（破坏性契约提供方标红、受影响的依赖链高亮，环依赖/悬空依赖显示为明确错误）。
+- **按需技能**：把记忆库导出为 `.dsh/skills/*/SKILL.md`，常驻只有名称与描述，正文通过 `skill` 工具按需加载；写入后自动去抖重导出。显式项目技能 provider 会向上查找 `.dsh/project`，无 `.git` 的子目录会话仍能发现导出技能。
+- **Web 看板**：会话内「项目记忆」标签页，支持条目编辑、搜索过滤、正文展开、生命周期/访问统计元数据、当前会话/模块交接、自动召回统计与隐私安全的最近简报变化摘要，以及 SVG 模块依赖图（破坏性契约提供方标红、受影响的依赖链高亮，环依赖/悬空依赖显示为明确错误）。
+- **工程与平台加固**：有 `ctx.fs` 时项目文件读取/列目录/原子写/删除经该服务并携带解析后的 sandbox 策略（最小组合/测试回退 Node `fs/promises`）；git worktree 命令在有 `ctx.subprocess` 时以字面 argv 经 `ctx.subprocess` + `ctx.sandbox.confine` 执行。每次项目写操作还获取跨进程 `.write.lock` 租约（超时、陈旧租约清理、持有者诊断）。Host 内部实现拆为 `lib/` 下带 JSDoc 的模块，`index.js` 仍是唯一 npm 入口，根目录提供 `index.d.ts`。
+- **Worktree 生命周期、直接编辑与迁移**：打开的 worktree 记录在 `worktrees.json`，可列出/关闭/可选按天数清理陈旧项；脏或仍活跃的 checkout 默认拒绝，分支只用非强制 `git branch -d`（未合并历史保留）。递归项目文件监听器在直接编辑后失效缓存并触发自动导出（若开启）；`project_migrate` 只读报告旧/过时 `schemaVersion` 文件，先备份再规范化。
 
 ## 安装
 
@@ -75,6 +78,8 @@ dsh plugin --profile web add /绝对路径/dsh-project
 /module list                   列出模块与绑定
 /module use docs               把当前会话绑定到某个模块
 /module open docs --worktree   在隔离的 Git worktree 里打开新会话
+/module worktrees              列出追踪的 worktree、脏/活跃/陈旧状态
+/module close <模块|会话> [--force] 关闭干净且非活跃的追踪 worktree
 ```
 
 ## 工作原理
@@ -91,9 +96,13 @@ dsh plugin --profile web add /绝对路径/dsh-project
 
 **压缩交接。** `compaction/end` 时写 `handoff/sessions/<session>.md`（目标、模块、下一步、契约、未决问题、最近决策、活跃文件、最近指令），并标记下一次请求注入 resume 简报；绑定模块的会话还会镜像到 `handoff/modules/<module>.md`。周期性交接每 `handoffEveryTurns` 轮刷新一次，计数按会话持久化，插件重启后继续累计。旧版 `handoff/latest.md` 只会被同一会话读取，不再写入，也不会被其他会话认领。
 
-**技能导出。** `project_export` 在 `<projectRoot>/.dsh/skills/` 下生成确定性的 `SKILL.md`。技能文件系统 provider 会监听根目录，新导出的技能在下一次请求进入模型目录。
+**技能导出。** `project_export` 在 `<projectRoot>/.dsh/skills/` 下生成确定性的 `SKILL.md`。插件还注册显式项目技能 provider（`dsh-project-control-skills`），从查询 cwd 向上查找最近的 `.git` 或 `.dsh/project`，因此无 `.git` 的子目录会话也能发现；结果为非缓存，导出后下一次技能查询即刷新。
 
-**Worktree 隔离。** `worktree: true` 在全新的 Git worktree 中打开模块会话（分支 `dsh-<module>-<stamp>`）；项目记忆通过 `.dsh` 目录 junction 共享，junction 不可用时退化为快照复制。清理是手动的：`git worktree remove --force <path>` 与 `git branch -D <branch>`。
+**Worktree 隔离与生命周期。** `worktree: true` 在全新的 Git worktree 中打开模块会话（分支 `dsh-<module>-<stamp>`）；项目记忆通过 `.dsh` 目录 junction 共享，junction 不可用时退化为快照复制。记录保存在 `.dsh/project/worktrees.json`。`project_module action:"worktrees"` / `/module worktrees` 列出状态，`action:"close"` / `/module close` 关闭；存在未提交改动或会话仍活跃时默认拒绝（需显式 `force: true`/`--force`），关闭时只尝试非强制删除已合并分支。`worktreeAutoCleanupDays > 0` 时按小时间隔自动关闭超过该天数且非活跃、干净的记录，默认 `0` 关闭。
+
+**Web 编辑与安全。** 面板的新增/编辑/取代/否决/恢复/标记过时/手动导出都经同一 `/dsh-project/api/mutate`：`auth: 'required'` 由 DSH 连接层完成 HttpOnly Cookie 鉴权与 Host/Origin/Sec-Fetch-Site 校验，handler 额外检查 owner principal、JSON Content-Type、64 KiB 上限与同源自定义头；写入仍调用 `assertWritable`、项目队列/跨进程锁、原子写并重新校验契约/生命周期/模块/状态转换。`preview` 只读返回逐行 diff，不落盘。简报历史旁路只存时间、form/digest、字数、计数、id 与截断标题，不保存正文或 `brief.notes.md` 内容。
+
+**锁定与平台服务。** `.dsh/project/.write.lock` 记录 pid/host/token/createdAt，持有者定时刷新 mtime 作为租约；等待超时默认 30 秒，超过 120 秒未刷新的租约会被改名回收并清理。存在 `ctx.fs` 时项目内容读写/删除经 `ctx.fs` 并使用 `ctx.sandboxPolicy.resolve()` 策略；存在 `ctx.subprocess` 时 git 命令走字面 argv `spawn`，受限策略再经 `ctx.sandbox.confine`。
 
 ## 存储结构
 
@@ -105,13 +114,16 @@ dsh plugin --profile web add /绝对路径/dsh-project
 ├── entries/<type>/<id>.md  # decision | constraint | glossary | question | contract | note
 ├── modules/<id>.md         # 模块卡：path/owner/status/deps/goal/contract/nextStep
 ├── sessions.json           # 会话 → 模块的显式绑定
+├── worktrees.json          # 追踪的隔离 worktree：session/模块/分支/路径
+├── .write.lock             # 瞬态跨进程写锁租约（释放后移除）
 ├── handoff/
 │   ├── sessions/<id>.md    # 会话级交接（权威来源）
 │   ├── sessions/<id>.turns.json  # 周期性交接的持久化轮次计数
 │   └── modules/<id>.md     # 模块最新交接镜像
 ├── cache/
 │   ├── search-index-v1.json     # BM25F 派生索引（可随时删除重建）
-│   └── auto-recall-stats.json   # 自动召回观测统计（派生）
+│   ├── auto-recall-stats.json   # 自动召回观测统计（派生）
+│   └── brief-history.json       # 隐私安全的简报变化摘要（不含正文/notes）
 ├── usage.json               # accessCount / lastUsedAt 旁路统计（派生）
 ├── reviews/<backupId>/      # 可选归档备份与 manifest（用于回滚）
 ├── catalog.json            # 派生索引，可删可重建
@@ -142,6 +154,7 @@ dsh plugin --profile web add /绝对路径/dsh-project
 | `autoRecallMinScore` | `4` | 自动召回最低分数（1–50；标题命中 6、标签 4、正文 2 / 每 token，scope 加 8） |
 | `autoRecallLog` | `false` | 输出包含命中 id 与 score 来源字段的 info 日志 |
 | `autoRecallStats` | `true` | 在 `cache/` 持久化自动召回派生统计 |
+| `briefHistory` | `true` | 持久化隐私安全简报变化摘要（只有计数/标题，无正文或置顶 notes） |
 | `subagentBriefChars` | `600` | 只读继承简报的字符预算（不超过 `maxBriefChars`） |
 | `searchIndex` | `true` | 使用本地 BM25F 缓存；`false` 强制回退 Markdown 扫描 |
 | `usageTracking` | `true` | 为可写会话维护 `usage.json` 访问统计旁路文件 |
@@ -149,6 +162,8 @@ dsh plugin --profile web add /绝对路径/dsh-project
 | `reviewConfidenceThreshold` | `0.4` | 低置信度规则阈值（0–1），低于它的活跃条目可归档 |
 | `auditStaleDays` | `180` | `stale-active` 审计的天数阈值 |
 | `auditNoteAgeDays` | `30` | `unarchived-note` 审计与 `stale-note` 归档规则的天数阈值 |
+| `worktreeAutoCleanupDays` | `0` | 自动关闭超过该天数且非活跃、干净的追踪 worktree（0 关闭） |
+| `watchProjectFiles` | `true` | 递归监听项目状态直接编辑，失效缓存并按需触发自动导出 |
 | `readOnly` | `false` | 只注入/检索，禁止所有工具、命令和自动写入 |
 
 ## 文档
@@ -174,20 +189,23 @@ dsh plugin --profile web add /绝对路径/dsh-project
 npm test
 node --check index.js
 node --check client.js
+for f in lib/*.js; do node --check "$f"; done
 npm pack --dry-run
 ```
+
+内部模块位于 `lib/`（`store`、`search`、`brief`、`handoff`、`governance`、`skills`、`worktrees`、`subagent-binding`、`tools`、`web-api`、`io`、`lock`、`plugin`）；`index.js` 是稳定单入口，只重导出 `name`、`inject`、`apply`，公共类型在 `index.d.ts`。
 
 用 Harness 插件管理器安装本地目录（`install_bundle` 指向绝对路径），然后关闭/开启 bundle 以重载 Host 代码。相同检查会在 GitHub Actions 的 Node 22、Node 24 上运行。
 
 ## 已知限制
 
 - 契约正文仍是自由文本，破坏性影响传播依赖模块 `deps` 声明而非 import 图；结构化字段是可选元数据，旧条目无需迁移。
-- BM25F 缓存是进程内派生状态；直接编辑 Markdown 会由下次召回按 mtime/size 对账发现。多进程同时写仍只靠现有单进程写队列，不含跨进程锁。
+- BM25F 缓存是进程内派生状态；直接编辑 Markdown 会由监听器或下次召回按 mtime/size 对账发现。多进程同时写由进程内队列 + `.write.lock` 租约串行化；默认等待 30 秒超时，超过 120 秒未刷新租约按陈旧回收（JSON 记录 pid/host/token）。
 - 归档默认关闭（`reviewEnabled: false`）且永不自动执行；审计报告只作提示，不会删除记忆。
-- worktree 清理是手动的；组合中没有 `worktrees` 服务时走 Git CLI 回退。
-- 文件读写使用 Node `fs/promises` 直接操作项目目录，未经过 `ctx.fs` 沙箱策略。
-- 直接编辑 `.dsh/project/` 下的文件不会触发自动导出。
-- 没有 `.git` 标记时，技能发现根回退到会话 cwd，子目录会话可能发现不到导出的技能。
+- worktree 列表/关闭/清理是显式命令（可选按天自动清理默认关闭），脏或活跃 checkout 默认拒绝（需 `force: true`/`--force`）；分支只走非强制 `git branch -d`，未合并历史保留。实验性 `worktrees` 服务可选，否则 git 走 `ctx.subprocess`（最小组合回退 execFile）。
+- 有 `ctx.fs` 时项目读取、列目录、stat、原子写与文件删除经其及解析后的 sandbox 策略；Node `fs` 仅保留为最小/测试宿主回退，以及该服务未暴露的操作（建空目录、symlink、worktree 记忆递归复制、锁文件 `open(wx)` 互斥）。
+- `.dsh/project/` 直接编辑在 OS/Node 支持递归监听时由 watcher 触发缓存失效与自动导出；不支持时仍靠 TTL + mtime/size 对账在下次简报/召回发现，但不会立即自动导出。
+- 无 `.git` 标记时，显式 `dsh-project-control-skills` provider 会向上查找到 `.dsh/project`，嵌套子目录会话仍可发现导出技能；其结果刻意不缓存。
 
 ## 许可
 

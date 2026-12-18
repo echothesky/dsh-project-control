@@ -315,6 +315,81 @@ test('auto recall stats record score sources, dedup, compaction restoration, thr
   }
 })
 
+test('brief history stores privacy-safe summaries only, dedups unchanged injections, and can be disabled', async () => {
+  const project = await makeProject()
+  const app = await createHarness(
+    project.dir,
+    { autoExport: false, autoRecall: false, usageTracking: false },
+    { sessionId: 'session-brief-history' },
+  )
+  try {
+    await writeFile(join(project.dir, '.dsh', 'project', 'brief.notes.md'), '目标/铁律：SECRET-GOAL-TEXT 不可写入统计\n', 'utf8')
+    const first = await app.executeTool('project_remember', {
+      type: 'decision',
+      title: '敏感项目决策标题',
+      body: 'TOP-SECRET-BODY-VALUE 不应当进入简报历史旁路文件。',
+      module: 'none',
+    })
+    const decision = await runPreStep(app, '继续')
+    assert.ok(decision.messages.some((message) => message.source?.form === 'brief'))
+    const historyFile = join(project.dir, '.dsh', 'project', 'cache', 'brief-history.json')
+    let history = JSON.parse(await readFile(historyFile, 'utf8'))
+    assert.equal(history.schemaVersion, 1)
+    assert.equal(history.events.length, 1)
+    const firstEvent = history.events[0]
+    assert.equal(firstEvent.form, 'brief')
+    assert.equal(firstEvent.chars > 0, true)
+    assert.ok(firstEvent.counts.activeTotal >= 1)
+    assert.ok(firstEvent.decisions.some((item) => item.id === first.id && item.title === '敏感项目决策标题'))
+    assert.equal(Object.hasOwn(firstEvent, 'body'), false)
+    assert.equal(JSON.stringify(firstEvent).includes('TOP-SECRET-BODY-VALUE'), false)
+    assert.equal(JSON.stringify(firstEvent).includes('SECRET-GOAL-TEXT'), false)
+    assert.equal(JSON.stringify(firstEvent).includes('不应当进入简报历史'), false)
+
+    await runPreStep(app, '继续')
+    history = JSON.parse(await readFile(historyFile, 'utf8'))
+    assert.equal(history.events.length, 1, 'unchanged visible brief must not append another history event')
+
+    await app.executeTool('project_remember', {
+      type: 'decision',
+      title: '第二条简报历史决策',
+      body: '第二条正文。',
+      module: 'none',
+    })
+    const updated = await runPreStep(app, '继续')
+    assert.ok(updated.messages.some((message) => message.source?.form === 'brief-update'))
+    history = JSON.parse(await readFile(historyFile, 'utf8'))
+    assert.equal(history.events.length, 2)
+    assert.equal(history.events[1].form, 'brief-update')
+    assert.ok(history.events[1].decisions.some((item) => item.title === '第二条简报历史决策'))
+  } finally {
+    app.dispose()
+  }
+
+  const offProject = await makeProject()
+  const off = await createHarness(
+    offProject.dir,
+    { autoExport: false, autoRecall: false, usageTracking: false, briefHistory: false },
+    { sessionId: 'session-brief-history-off' },
+  )
+  try {
+    await off.executeTool('project_remember', {
+      type: 'decision',
+      title: '不记录历史',
+      body: 'briefHistory false。',
+      module: 'none',
+    })
+    await runPreStep(off, '继续')
+    await assert.rejects(access(join(offProject.dir, '.dsh', 'project', 'cache', 'brief-history.json')))
+    const state = await off.apiJson('/dsh-project/api/state', { sessionId: 'session-brief-history-off' })
+    assert.equal(state.body.briefHistory, null)
+  } finally {
+    off.dispose()
+    await project.dispose()
+    await offProject.dispose()
+  }
+})
+
 test('project_audit reports lifecycle, duplicates, broken links and module graph issues without modifying files', async () => {
   const project = await makeProject()
   const app = await createHarness(

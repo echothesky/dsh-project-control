@@ -92,6 +92,51 @@ window.__ModuleLoader__.load({
       migrationSteps: 'Migration steps',
       reviewDue: 'review due',
       expired: 'expired',
+      addEntry: 'Add entry',
+      editEntry: 'Edit',
+      supersede: 'Supersede',
+      reject: 'Reject',
+      restore: 'Restore',
+      markStale: 'Mark stale',
+      save: 'Save',
+      saving: 'Saving…',
+      previewDiff: 'Preview diff',
+      cancel: 'Cancel',
+      exportNow: 'Re-export skills',
+      working: 'Working…',
+      addTitle: 'New memory entry',
+      editTitle: 'Edit entry',
+      supersedeTitle: 'Supersede entry',
+      previewTitle: 'Diff preview',
+      changesAdded: 'added',
+      changesRemoved: 'removed',
+      fieldType: 'Type',
+      fieldStatus: 'Status',
+      fieldTitle: 'Title',
+      fieldBody: 'Body (Markdown)',
+      fieldTags: 'Tags (comma separated)',
+      fieldScope: 'Scope (comma separated)',
+      fieldModule: 'Module',
+      fieldConfidence: 'Confidence (0–1)',
+      fieldReviewAfter: 'Review after (ISO date/time)',
+      fieldExpiresAt: 'Expires at (ISO date/time)',
+      fieldKey: 'Contract key',
+      fieldVersion: 'Version',
+      fieldBreaking: 'Breaking summary',
+      fieldMigration: 'Migration steps',
+      moduleAuto: 'Default (bound module / project level)',
+      moduleNone: 'Project level (none)',
+      noDiff: 'No changes.',
+      saved: 'Saved.',
+      exportedMsg: 'Skills re-exported.',
+      entryActions: 'Entry actions',
+      briefHistoryTitle: 'Recent brief changes',
+      briefHistoryEmpty: 'No brief changes recorded yet.',
+      briefHistoryInitial: 'Initial brief',
+      briefAdded: 'added',
+      briefRemoved: 'removed',
+      autoRecallRecent: 'Recent auto-recall hits',
+      workingOn: 'Working…',
     }
 
     const ZH = {
@@ -171,6 +216,51 @@ window.__ModuleLoader__.load({
       migrationSteps: '迁移步骤',
       reviewDue: '待复查',
       expired: '已过期',
+      addEntry: '新增条目',
+      editEntry: '编辑',
+      supersede: '取代',
+      reject: '否决',
+      restore: '恢复',
+      markStale: '标记过时',
+      save: '保存',
+      saving: '保存中…',
+      previewDiff: '预览 diff',
+      cancel: '取消',
+      exportNow: '重新导出技能',
+      working: '处理中…',
+      addTitle: '新增记忆条目',
+      editTitle: '编辑条目',
+      supersedeTitle: '用新条目取代旧条目',
+      previewTitle: 'Diff 预览',
+      changesAdded: '新增',
+      changesRemoved: '删除',
+      fieldType: '类型',
+      fieldStatus: '状态',
+      fieldTitle: '标题',
+      fieldBody: '正文（Markdown）',
+      fieldTags: '标签（逗号分隔）',
+      fieldScope: '范围 scope（逗号分隔）',
+      fieldModule: '所属模块',
+      fieldConfidence: '置信度（0–1）',
+      fieldReviewAfter: '复查时间（ISO 日期/时间）',
+      fieldExpiresAt: '过期时间（ISO 日期/时间）',
+      fieldKey: '契约键 key',
+      fieldVersion: '版本 version',
+      fieldBreaking: '破坏性摘要 breaking',
+      fieldMigration: '迁移步骤 migration',
+      moduleAuto: '默认（绑定模块 / 项目级）',
+      moduleNone: '项目级（none）',
+      noDiff: '没有变化。',
+      saved: '已保存。',
+      exportedMsg: '技能已重新导出。',
+      entryActions: '条目操作',
+      briefHistoryTitle: '最近简报变化',
+      briefHistoryEmpty: '还没有简报变化记录。',
+      briefHistoryInitial: '首次简报',
+      briefAdded: '新增',
+      briefRemoved: '移除',
+      autoRecallRecent: '最近自动召回命中',
+      workingOn: '处理中…',
     }
 
     const COLORS = {
@@ -361,11 +451,121 @@ window.__ModuleLoader__.load({
       detailValue: { whiteSpace: 'pre-wrap', wordBreak: 'break-word' },
       warnText: { color: 'var(--dsw-alias-state-warn-primary)' },
       chainList: { marginTop: 8, fontSize: 12, color: 'var(--dsw-alias-label-secondary)', lineHeight: 1.7 },
+      headerActions: { display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' },
+      buttonPrimary: {
+        fontSize: 12,
+        padding: '4px 12px',
+        borderRadius: 8,
+        border: '1px solid var(--dsw-alias-brand-primary)',
+        background: 'var(--dsw-alias-brand-primary)',
+        color: 'var(--dsw-alias-bg-base)',
+        cursor: 'pointer',
+      },
+      buttonDanger: {
+        fontSize: 12,
+        padding: '4px 12px',
+        borderRadius: 8,
+        border: '1px solid var(--dsw-alias-state-error-primary)',
+        background: 'var(--dsw-alias-bg-layer-1)',
+        color: 'var(--dsw-alias-state-error-primary)',
+        cursor: 'pointer',
+      },
+      buttonSmall: {
+        fontSize: 11,
+        padding: '2px 8px',
+        borderRadius: 7,
+        border: '1px solid var(--dsw-alias-border-l1)',
+        background: 'var(--dsw-alias-bg-base)',
+        color: 'var(--dsw-alias-label-secondary)',
+        cursor: 'pointer',
+      },
+      notice: { marginTop: 10, fontSize: 12, color: 'var(--dsw-alias-state-success-primary)' },
+      errorBanner: {
+        marginTop: 10,
+        padding: '8px 10px',
+        border: '1px solid var(--dsw-alias-state-error-primary)',
+        borderRadius: 8,
+        color: 'var(--dsw-alias-state-error-primary)',
+        fontSize: 12,
+        lineHeight: 1.5,
+      },
+      formGrid: {
+        display: 'grid',
+        gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))',
+        gap: 10,
+        marginTop: 12,
+      },
+      field: { display: 'flex', flexDirection: 'column', gap: 4 },
+      fieldWide: { display: 'flex', flexDirection: 'column', gap: 4, gridColumn: '1 / -1' },
+      fieldLabel: { fontSize: 11, color: 'var(--dsw-alias-label-secondary)' },
+      input: {
+        width: '100%',
+        boxSizing: 'border-box',
+        padding: '6px 8px',
+        borderRadius: 8,
+        border: '1px solid var(--dsw-alias-border-l1)',
+        background: 'var(--dsw-alias-bg-base)',
+        color: 'var(--dsw-alias-label-primary)',
+        font: 'inherit',
+        fontSize: 12,
+        outline: 'none',
+      },
+      textarea: {
+        width: '100%',
+        boxSizing: 'border-box',
+        padding: '6px 8px',
+        borderRadius: 8,
+        border: '1px solid var(--dsw-alias-border-l1)',
+        background: 'var(--dsw-alias-bg-base)',
+        color: 'var(--dsw-alias-label-primary)',
+        fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace',
+        fontSize: 12,
+        lineHeight: 1.5,
+        resize: 'vertical',
+        outline: 'none',
+      },
+      formActions: { display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 12 },
+      diffBox: {
+        marginTop: 10,
+        border: '1px solid var(--dsw-alias-border-l1)',
+        borderRadius: 8,
+        background: 'var(--dsw-alias-bg-base)',
+        maxHeight: 360,
+        overflow: 'auto',
+        fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace',
+        fontSize: 11,
+        lineHeight: 1.55,
+        padding: '6px 0',
+      },
+      diffLine: { whiteSpace: 'pre', padding: '0 10px' },
+      diffAdd: { whiteSpace: 'pre', padding: '0 10px', color: 'var(--dsw-alias-state-success-primary)', background: 'rgba(46, 204, 113, 0.08)' },
+      diffDel: { whiteSpace: 'pre', padding: '0 10px', color: 'var(--dsw-alias-state-error-primary)', background: 'rgba(231, 76, 60, 0.08)' },
+      rowActions: { display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 10 },
+      briefEvent: { marginTop: 8, fontSize: 12, lineHeight: 1.6 },
+      briefDelta: { display: 'flex', flexDirection: 'column', gap: 2, marginTop: 4, paddingLeft: 8, borderLeft: '2px solid var(--dsw-alias-border-l1)' },
       footer: { marginTop: 18, display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' },
     }
 
     async function fetchJson(url, signal) {
       const response = await fetch(url, { signal, headers: { accept: 'application/json' } })
+      const value = await response.json().catch(() => null)
+      if (!response.ok || value === null || value.ok !== true) {
+        const detail = value && typeof value.error === 'string' ? value.error : `HTTP ${response.status}`
+        throw new Error(detail)
+      }
+      return value
+    }
+
+    async function mutateJson(payload) {
+      const response = await fetch('/dsh-project/api/mutate', {
+        method: 'POST',
+        headers: {
+          accept: 'application/json',
+          'content-type': 'application/json',
+          'x-dsh-project-api': 'mutate',
+        },
+        body: JSON.stringify(payload),
+      })
       const value = await response.json().catch(() => null)
       if (!response.ok || value === null || value.ok !== true) {
         const detail = value && typeof value.error === 'string' ? value.error : `HTTP ${response.status}`
@@ -593,7 +793,7 @@ window.__ModuleLoader__.load({
         )
       }
 
-      function AutoRecallPanel({ autoRecall }) {
+      function AutoRecallPanel({ autoRecall, entriesById }) {
         if (!autoRecall) return null
         const stats = autoRecall.stats
         const tiles = stats
@@ -607,14 +807,30 @@ window.__ModuleLoader__.load({
               [stats.restoredAfterCompaction, t('autoRecallRestored')],
             ]
           : []
-        const entries =
-          stats && stats.byEntry && typeof stats.byEntry === 'object'
-            ? Object.entries(stats.byEntry)
-                .sort((left, right) =>
-                  String(right[1]?.lastInjectedAt ?? '').localeCompare(String(left[1]?.lastInjectedAt ?? '')),
-                )
-                .slice(0, 5)
-            : []
+        const recentRows = []
+        if (stats && Array.isArray(stats.recent)) {
+          for (const event of [...stats.recent].reverse()) {
+            for (const item of event?.scores ?? []) {
+              recentRows.push({
+                at: event.at,
+                id: item.id,
+                score: item.score,
+                restored: event.restored === true,
+                info: stats.byEntry?.[item.id],
+              })
+              if (recentRows.length >= 6) break
+            }
+            if (recentRows.length >= 6) break
+          }
+        }
+        if (recentRows.length === 0 && stats && stats.byEntry && typeof stats.byEntry === 'object') {
+          for (const [id, info] of Object.entries(stats.byEntry)
+            .sort((left, right) => String(right[1]?.lastInjectedAt ?? '').localeCompare(String(left[1]?.lastInjectedAt ?? '')))
+            .slice(0, 6)) {
+            recentRows.push({ at: info?.lastInjectedAt, id, score: info?.lastScore, restored: false, info })
+          }
+        }
+        const entries = recentRows
         return h(
           'section',
           { style: styles.panel },
@@ -644,22 +860,255 @@ window.__ModuleLoader__.load({
             ? h(
                 'div',
                 { style: { ...styles.muted, marginTop: 10 } },
-                h('div', { style: { marginBottom: 4 } }, t('autoRecallTop')),
-                ...entries.map(([id, info], index) => {
+                h('div', { style: { marginBottom: 4 } }, t('autoRecallRecent')),
+                ...entries.map((item, index) => {
+                  const info = item.info
                   const sources = info?.lastSources
                     ? Object.entries(info.lastSources)
                         .filter(([, count]) => count > 0)
                         .map(([field]) => field)
                         .join('+')
                     : ''
+                  const title = entriesById && entriesById.get(item.id) ? entriesById.get(item.id).title : ''
                   return h(
                     'div',
                     { key: `ar-entry-${index}`, style: styles.mono },
-                    `${id} ×${info?.injected ?? 0} · score ${info?.lastScore ?? '—'}${sources ? ` [${sources}]` : ''}`,
+                    `${String(item.at ?? '').slice(11, 19)} · ${item.id}${title ? ` · ${shorten(title, 36)}` : ''}` +
+                      ` · score ${item.score ?? info?.lastScore ?? '—'}${sources ? ` [${sources}]` : ''}` +
+                      `${item.restored ? ' · restored' : ''}`,
                   )
                 }),
               )
             : null,
+        )
+      }
+
+      function extractEntryBody(raw) {
+        const text = String(raw ?? '').replace(/\r\n/g, '\n')
+        if (!text.startsWith('---')) return text
+        const end = text.indexOf('\n---', 3)
+        if (end < 0) return text
+        return text.slice(end + 4).replace(/^\n+/, '')
+      }
+
+      function splitList(text) {
+        return String(text ?? '')
+          .split(/[,，\n]+/)
+          .map((item) => item.trim())
+          .filter((item) => item.length > 0)
+      }
+
+      function buildEntryPayload(fields) {
+        const payload = {
+          type: fields.type,
+          title: fields.title,
+          body: fields.body,
+          tags: splitList(fields.tags),
+          scope: splitList(fields.scope),
+          status: fields.status,
+          reviewAfter: String(fields.reviewAfter ?? '').trim() || null,
+          expiresAt: String(fields.expiresAt ?? '').trim() || null,
+        }
+        if (fields.module !== undefined && fields.module !== '__auto__') payload.module = fields.module
+        if (String(fields.confidence ?? '').trim() === '') payload.confidence = null
+        else {
+          const confidence = Number(fields.confidence)
+          if (!Number.isFinite(confidence)) throw new Error('confidence must be a number between 0 and 1')
+          payload.confidence = confidence
+        }
+        if (fields.type === 'contract') {
+          payload.key = String(fields.key ?? '').trim() || null
+          payload.version = String(fields.version ?? '').trim() || null
+          payload.breaking = String(fields.breaking ?? '').trim() || null
+          payload.migration = String(fields.migration ?? '').trim() || null
+        }
+        return payload
+      }
+
+      function EditorPanel({ editor, busy, moduleOptions, onField, onPreview, onSave, onCancel }) {
+        const fields = editor.fields
+        const title =
+          editor.mode === 'create'
+            ? t('addTitle')
+            : editor.mode === 'edit'
+              ? t('editTitle')
+              : t('supersedeTitle')
+        const typeOptions = ['decision', 'constraint', 'glossary', 'question', 'contract', 'note'].map((value) => ({
+          value,
+          label: typeLabel(value),
+        }))
+        const statusOptions = ['active', 'rejected', 'proposed', 'breaking'].map((value) => ({
+          value,
+          label: statusLabel(value),
+        }))
+        const textField = (label, name, options = {}) => {
+          if (options.options) {
+            return h(
+              'label',
+              { key: name, style: options.wide ? styles.fieldWide : styles.field },
+              h('span', { style: styles.fieldLabel }, label),
+              h(
+                'select',
+                {
+                  style: styles.input,
+                  value: fields[name],
+                  disabled: options.disabled === true,
+                  onChange: (event) => onField(name, event.target.value),
+                },
+                ...options.options.map((option) => h('option', { key: option.value, value: option.value }, option.label)),
+              ),
+            )
+          }
+          return h(
+            'label',
+            { key: name, style: options.wide ? styles.fieldWide : styles.field },
+            h('span', { style: styles.fieldLabel }, label),
+            options.multiline
+              ? h('textarea', {
+                  style: { ...styles.textarea, minHeight: options.rows ? options.rows * 18 : 120 },
+                  value: fields[name],
+                  rows: options.rows ?? 8,
+                  placeholder: options.placeholder ?? '',
+                  onChange: (event) => onField(name, event.target.value),
+                })
+              : h('input', {
+                  style: styles.input,
+                  type: options.inputType ?? 'text',
+                  value: fields[name],
+                  placeholder: options.placeholder ?? '',
+                  onChange: (event) => onField(name, event.target.value),
+                }),
+          )
+        }
+        return h(
+          'section',
+          { style: styles.panel },
+          h('h3', { style: styles.panelTitle }, title),
+          editor.mode === 'supersede'
+            ? h('div', { style: styles.muted }, `${editor.id} → new entry (old entry becomes superseded)`)
+            : null,
+          h(
+            'div',
+            { style: styles.formGrid },
+            textField(t('fieldType'), 'type', { options: typeOptions, disabled: editor.mode === 'edit' }),
+            textField(t('fieldStatus'), 'status', { options: statusOptions }),
+            textField(t('fieldModule'), 'module', { options: moduleOptions }),
+            textField(t('fieldTitle'), 'title', { wide: true, placeholder: t('fieldTitle') }),
+            textField(t('fieldBody'), 'body', { wide: true, multiline: true, rows: 8 }),
+            textField(t('fieldTags'), 'tags', { placeholder: 'tag-a, tag-b' }),
+            textField(t('fieldScope'), 'scope', { placeholder: 'packages/alpha, alpha, tag:frontend' }),
+            textField(t('fieldConfidence'), 'confidence', { placeholder: '0–1' }),
+            textField(t('fieldReviewAfter'), 'reviewAfter', { placeholder: '2026-12-31T00:00:00.000Z' }),
+            textField(t('fieldExpiresAt'), 'expiresAt', { placeholder: '2027-01-31T00:00:00.000Z' }),
+            fields.type === 'contract'
+              ? [
+                  textField(t('fieldKey'), 'key'),
+                  textField(t('fieldVersion'), 'version'),
+                  textField(t('fieldBreaking'), 'breaking', { wide: true }),
+                  textField(t('fieldMigration'), 'migration', { wide: true }),
+                ]
+              : null,
+          ),
+          h(
+            'div',
+            { style: styles.formActions },
+            h(
+              'button',
+              { type: 'button', style: styles.buttonPrimary, disabled: Boolean(busy), onClick: onSave },
+              busy === 'save' ? t('saving') : t('save'),
+            ),
+            h(
+              'button',
+              { type: 'button', style: styles.button, disabled: Boolean(busy), onClick: onPreview },
+              busy === 'preview' ? t('working') : t('previewDiff'),
+            ),
+            h('button', { type: 'button', style: styles.button, disabled: Boolean(busy), onClick: onCancel }, t('cancel')),
+          ),
+        )
+      }
+
+      function DiffPanel({ diffState }) {
+        if (!diffState) return null
+        const rows = Array.isArray(diffState.rows) ? diffState.rows : []
+        return h(
+          'section',
+          { style: styles.panel },
+          h('h3', { style: styles.panelTitle }, diffState.title || t('previewTitle')),
+          h(
+            'div',
+            { style: styles.muted },
+            `+${diffState.summary?.added ?? 0} ${t('changesAdded')} · -${diffState.summary?.removed ?? 0} ${t('changesRemoved')}`,
+          ),
+          rows.length === 0
+            ? h('div', { style: { ...styles.muted, marginTop: 8 } }, t('noDiff'))
+            : h(
+                'div',
+                { style: styles.diffBox },
+                ...rows.map((row, index) =>
+                  h(
+                    'div',
+                    {
+                      key: `diff-${index}`,
+                      style:
+                        row.type === 'add' ? styles.diffAdd : row.type === 'del' ? styles.diffDel : styles.diffLine,
+                    },
+                    `${row.type === 'add' ? '+' : row.type === 'del' ? '-' : ' '} ${row.text}`,
+                  ),
+                ),
+              ),
+        )
+      }
+
+      function BriefHistoryPanel({ history }) {
+        if (!history) return null
+        const events = Array.isArray(history.events) ? history.events : []
+        const itemList = (event) => [
+          ...(event.decisions || []).map((item) => ({ key: `d:${item.id}`, label: `[decision] ${shorten(item.title, 44)}` })),
+          ...(event.questions || []).map((item) => ({ key: `q:${item.id}`, label: `[question] ${shorten(item.title, 44)}` })),
+          ...(event.contracts || []).map((item) => ({ key: `c:${item.id}`, label: `[contract:${item.status}] ${shorten(item.title, 44)}` })),
+        ]
+        return h(
+          'section',
+          { style: styles.panel },
+          h('h3', { style: styles.panelTitle }, t('briefHistoryTitle')),
+          events.length === 0
+            ? h('div', { style: styles.muted }, t('briefHistoryEmpty'))
+            : h(
+                'div',
+                null,
+                ...events
+                  .map((event, index) => ({ event, previous: index > 0 ? events[index - 1] : null }))
+                  .reverse()
+                  .slice(0, 5)
+                  .map(({ event, previous }, index) => {
+                    const currentItems = itemList(event)
+                    const previousItems = previous ? itemList(previous) : []
+                    const previousKeys = new Set(previousItems.map((item) => item.key))
+                    const currentKeys = new Set(currentItems.map((item) => item.key))
+                    const added = currentItems.filter((item) => !previousKeys.has(item.key))
+                    const removed = previousItems.filter((item) => !currentKeys.has(item.key))
+                    const delta =
+                      previous === null
+                        ? t('briefHistoryInitial')
+                        : `${t('briefAdded')} ${added.length} · ${t('briefRemoved')} ${removed.length}`
+                    return h(
+                      'div',
+                      { key: `brief-${index}-${event.at}`, style: styles.briefEvent },
+                      h(
+                        'div',
+                        null,
+                        `${String(event.at ?? '').slice(0, 19).replace('T', ' ')} · ${event.form || 'brief'} · ${event.chars ?? 0} chars · ${t('entries')} ${event.counts?.activeTotal ?? event.counts?.total ?? 0}`,
+                      ),
+                      h('div', { style: styles.muted }, delta),
+                      h(
+                        'div',
+                        { style: styles.briefDelta },
+                        ...added.map((item) => h('span', { key: `add-${item.key}`, style: styles.warnText }, `+ ${item.label}`)),
+                        ...removed.map((item) => h('span', { key: `del-${item.key}`, style: styles.errorText }, `- ${item.label}`)),
+                      ),
+                    )
+                  }),
+              ),
         )
       }
 
@@ -673,6 +1122,11 @@ window.__ModuleLoader__.load({
         const [expandedPath, setExpandedPath] = useState('')
         const [bodies, setBodies] = useState({})
         const [bodyError, setBodyError] = useState('')
+        const [editor, setEditor] = useState(null)
+        const [diffState, setDiffState] = useState(null)
+        const [busy, setBusy] = useState('')
+        const [notice, setNotice] = useState('')
+        const [actionError, setActionError] = useState('')
 
         useEffect(() => {
           if (!sessionId) {
@@ -724,19 +1178,180 @@ window.__ModuleLoader__.load({
           })
         }, [state.data, query, typeFilter, moduleFilter])
 
+        const ensureBody = async (entry) => {
+          if (bodies[entry.path] !== undefined) return bodies[entry.path]
+          setBodyError('')
+          const value = await fetchJson(
+            `/dsh-project/api/entry?sessionId=${encodeURIComponent(sessionId)}&path=${encodeURIComponent(entry.path)}`,
+            undefined,
+          )
+          setBodies((previous) => ({ ...previous, [entry.path]: value.body }))
+          return value.body
+        }
+
         const openEntry = (entry) => {
           if (expandedPath === entry.path) {
             setExpandedPath('')
             return
           }
           setExpandedPath(entry.path)
-          if (bodies[entry.path] !== undefined) return
-          fetchJson(
-            `/dsh-project/api/entry?sessionId=${encodeURIComponent(sessionId)}&path=${encodeURIComponent(entry.path)}`,
-            undefined,
+          ensureBody(entry).catch((error) => setBodyError(String((error && error.message) || error)))
+        }
+
+        const startCreate = () => {
+          setActionError('')
+          setNotice('')
+          setDiffState(null)
+          setEditor({
+            mode: 'create',
+            id: null,
+            fields: {
+              type: 'decision',
+              status: 'active',
+              module: moduleFilter || '__auto__',
+              title: '',
+              body: '',
+              tags: '',
+              scope: '',
+              confidence: '',
+              reviewAfter: '',
+              expiresAt: '',
+              key: '',
+              version: '',
+              breaking: '',
+              migration: '',
+            },
+          })
+        }
+
+        const startEdit = async (entry, mode) => {
+          setBusy('load')
+          setActionError('')
+          setNotice('')
+          setDiffState(null)
+          try {
+            const raw = await ensureBody(entry)
+            setEditor({
+              mode,
+              id: entry.id,
+              fields: {
+                type: entry.type,
+                status: mode === 'supersede' ? 'active' : entry.status,
+                module: entry.module || 'none',
+                title: entry.title || '',
+                body: extractEntryBody(raw),
+                tags: (entry.tags || []).join(', '),
+                scope: (entry.scope || []).join(', '),
+                confidence: entry.confidence === null || entry.confidence === undefined ? '' : String(entry.confidence),
+                reviewAfter: mode === 'supersede' ? '' : entry.reviewAfter || '',
+                expiresAt: mode === 'supersede' ? '' : entry.expiresAt || '',
+                key: entry.key || '',
+                version: entry.version || '',
+                breaking: entry.breaking || '',
+                migration: entry.migration || '',
+              },
+            })
+          } catch (error) {
+            setActionError(String((error && error.message) || error))
+          } finally {
+            setBusy('')
+          }
+        }
+
+        const onEditorField = (name, value) => {
+          setEditor((previous) =>
+            previous === null ? previous : { ...previous, fields: { ...previous.fields, [name]: value } },
           )
-            .then((value) => setBodies((previous) => ({ ...previous, [entry.path]: value.body })))
-            .catch((error) => setBodyError(String((error && error.message) || error)))
+        }
+
+        const runPreview = async () => {
+          if (editor === null) return
+          setBusy('preview')
+          setActionError('')
+          setNotice('')
+          try {
+            const result = await mutateJson({
+              sessionId,
+              action: 'preview',
+              ...(editor.id ? { id: editor.id } : {}),
+              ...(editor.mode === 'supersede' ? { mode: 'supersede' } : {}),
+              entry: buildEntryPayload(editor.fields),
+            })
+            setDiffState({ title: t('previewTitle'), rows: result.diff, summary: result.summary })
+          } catch (error) {
+            setActionError(String((error && error.message) || error))
+          } finally {
+            setBusy('')
+          }
+        }
+
+        const saveEditor = async () => {
+          if (editor === null) return
+          setBusy('save')
+          setActionError('')
+          setNotice('')
+          try {
+            const action = editor.mode === 'create' ? 'create' : editor.mode === 'edit' ? 'update' : 'supersede'
+            const result = await mutateJson({
+              sessionId,
+              action,
+              ...(editor.id ? { id: editor.id } : {}),
+              entry: buildEntryPayload(editor.fields),
+            })
+            setNotice(result.message || t('saved'))
+            setDiffState({
+              title: `${action} · ${result.id || editor.id || ''}`,
+              rows: result.diff || [],
+              summary: result.summary || { added: 0, removed: 0 },
+            })
+            setEditor(null)
+            setBodies({})
+            setBodyError('')
+            setReloadKey((key) => key + 1)
+          } catch (error) {
+            setActionError(String((error && error.message) || error))
+          } finally {
+            setBusy('')
+          }
+        }
+
+        const quickAction = async (action, entry) => {
+          setBusy(`${action}:${entry.id}`)
+          setActionError('')
+          setNotice('')
+          setDiffState(null)
+          try {
+            const result = await mutateJson({ sessionId, action, id: entry.id })
+            setNotice(result.message || t('saved'))
+            if (Array.isArray(result.diff) && result.diff.length > 0) {
+              setDiffState({
+                title: `${action} · ${entry.id}`,
+                rows: result.diff,
+                summary: result.summary || { added: 0, removed: 0 },
+              })
+            }
+            setBodies({})
+            setReloadKey((key) => key + 1)
+          } catch (error) {
+            setActionError(String((error && error.message) || error))
+          } finally {
+            setBusy('')
+          }
+        }
+
+        const exportSkillsNow = async () => {
+          setBusy('export')
+          setActionError('')
+          setNotice('')
+          try {
+            const result = await mutateJson({ sessionId, action: 'export', target: 'all' })
+            setNotice(`${t('exportedMsg')} (${result.written ? result.written.length : 0})`)
+            setReloadKey((key) => key + 1)
+          } catch (error) {
+            setActionError(String((error && error.message) || error))
+          } finally {
+            setBusy('')
+          }
         }
 
         const data = state.data
@@ -747,6 +1362,19 @@ window.__ModuleLoader__.load({
         const bound = data && data.binding ? data.binding : { moduleId: '', source: 'none' }
         const graph = data && data.graph ? data.graph : null
         const autoRecall = data && data.autoRecall ? data.autoRecall : null
+        const briefHistory = data && data.briefHistory ? data.briefHistory : null
+        const entriesById = useMemo(() => {
+          const map = new Map()
+          for (const entry of data && Array.isArray(data.entries) ? data.entries : []) map.set(entry.id, entry)
+          return map
+        }, [data])
+        const moduleOptions = editor
+          ? [
+              ...(editor.mode === 'create' ? [{ value: '__auto__', label: t('moduleAuto') }] : []),
+              { value: 'none', label: t('moduleNone') },
+              ...modules.map((module) => ({ value: module.id, label: `${module.id} · ${module.title}` })),
+            ]
+          : []
 
         const stats = [
           `${counts.total || 0} ${t('entries')}`,
@@ -765,14 +1393,29 @@ window.__ModuleLoader__.load({
             h('span', { style: styles.subtitle }, t('subtitle')),
             h('span', { style: styles.spacer }),
             h(
-              'button',
-              {
-                type: 'button',
-                style: styles.button,
-                onClick: () => setReloadKey((key) => key + 1),
-                title: t('refresh'),
-              },
-              state.status === 'refreshing' ? t('loading') : t('refresh'),
+              'div',
+              { style: styles.headerActions },
+              h(
+                'button',
+                { type: 'button', style: styles.buttonPrimary, disabled: Boolean(busy), onClick: startCreate },
+                t('addEntry'),
+              ),
+              h(
+                'button',
+                { type: 'button', style: styles.button, disabled: Boolean(busy), onClick: exportSkillsNow },
+                busy === 'export' ? t('working') : t('exportNow'),
+              ),
+              h(
+                'button',
+                {
+                  type: 'button',
+                  style: styles.button,
+                  disabled: Boolean(busy),
+                  onClick: () => setReloadKey((key) => key + 1),
+                  title: t('refresh'),
+                },
+                state.status === 'refreshing' ? t('loading') : t('refresh'),
+              ),
             ),
           ),
           h(
@@ -780,6 +1423,8 @@ window.__ModuleLoader__.load({
             { style: styles.meta },
             stats.map((text, index) => h('span', { key: `stat-${index}`, style: styles.muted }, text)),
           ),
+          notice ? h('div', { style: styles.notice, role: 'status' }, notice) : null,
+          actionError ? h('div', { style: styles.errorBanner, role: 'alert' }, actionError) : null,
           handoff
             ? h(
                 'section',
@@ -809,7 +1454,27 @@ window.__ModuleLoader__.load({
               )
             : null,
           data && graph ? h(GraphPanel, { key: 'dependency-graph', graph }) : null,
-          data && autoRecall ? h(AutoRecallPanel, { key: 'auto-recall', autoRecall }) : null,
+          data && autoRecall
+            ? h(AutoRecallPanel, { key: 'auto-recall', autoRecall, entriesById })
+            : null,
+          data && briefHistory ? h(BriefHistoryPanel, { key: 'brief-history', history: briefHistory }) : null,
+          editor
+            ? h(EditorPanel, {
+                key: 'entry-editor',
+                editor,
+                busy,
+                moduleOptions,
+                onField: onEditorField,
+                onPreview: runPreview,
+                onSave: saveEditor,
+                onCancel: () => {
+                  setEditor(null)
+                  setDiffState(null)
+                  setActionError('')
+                },
+              })
+            : null,
+          diffState ? h(DiffPanel, { key: 'diff-panel', diffState }) : null,
           state.status === 'error'
             ? h(
                 'section',
@@ -896,6 +1561,7 @@ window.__ModuleLoader__.load({
                   tabIndex: 0,
                   onClick: () => openEntry(entry),
                   onKeyDown: (event) => {
+                    if (event.target !== event.currentTarget) return
                     if (event.key === 'Enter' || event.key === ' ') {
                       event.preventDefault()
                       openEntry(entry)
@@ -975,6 +1641,91 @@ window.__ModuleLoader__.load({
                     : null,
                 ),
                 h('div', { style: styles.summary }, entry.summary),
+                h(
+                  'div',
+                  {
+                    style: styles.rowActions,
+                    role: 'group',
+                    'aria-label': t('entryActions'),
+                    onClick: (event) => event.stopPropagation(),
+                    onKeyDown: (event) => event.stopPropagation(),
+                  },
+                  entry.status !== 'superseded'
+                    ? h(
+                        'button',
+                        {
+                          type: 'button',
+                          style: styles.buttonSmall,
+                          disabled: Boolean(busy),
+                          onClick: (event) => {
+                            event.stopPropagation()
+                            void startEdit(entry, 'edit')
+                          },
+                        },
+                        t('editEntry'),
+                      )
+                    : null,
+                  entry.status !== 'superseded'
+                    ? h(
+                        'button',
+                        {
+                          type: 'button',
+                          style: styles.buttonSmall,
+                          disabled: Boolean(busy),
+                          onClick: (event) => {
+                            event.stopPropagation()
+                            void startEdit(entry, 'supersede')
+                          },
+                        },
+                        t('supersede'),
+                      )
+                    : null,
+                  entry.status !== 'rejected' && entry.status !== 'superseded'
+                    ? h(
+                        'button',
+                        {
+                          type: 'button',
+                          style: styles.buttonSmall,
+                          disabled: Boolean(busy),
+                          onClick: (event) => {
+                            event.stopPropagation()
+                            void quickAction('reject', entry)
+                          },
+                        },
+                        t('reject'),
+                      )
+                    : null,
+                  entry.status === 'active'
+                    ? h(
+                        'button',
+                        {
+                          type: 'button',
+                          style: styles.buttonSmall,
+                          disabled: Boolean(busy),
+                          onClick: (event) => {
+                            event.stopPropagation()
+                            void quickAction('mark-stale', entry)
+                          },
+                        },
+                        t('markStale'),
+                      )
+                    : null,
+                  entry.status === 'rejected' || entry.status === 'proposed'
+                    ? h(
+                        'button',
+                        {
+                          type: 'button',
+                          style: styles.buttonSmall,
+                          disabled: Boolean(busy),
+                          onClick: (event) => {
+                            event.stopPropagation()
+                            void quickAction('restore', entry)
+                          },
+                        },
+                        t('restore'),
+                      )
+                    : null,
+                ),
                 expandedPath === entry.path
                   ? h(
                       'div',
@@ -1021,7 +1772,7 @@ window.__ModuleLoader__.load({
                       bodyError
                         ? h('span', { style: styles.errorText }, `${t('entryBodyError')} ${bodyError}`)
                         : bodies[entry.path] !== undefined
-                          ? h('span', { style: styles.detailValue }, bodies[entry.path])
+                          ? h('span', { style: styles.detailValue }, extractEntryBody(bodies[entry.path]))
                           : t('loading'),
                     )
                   : null,

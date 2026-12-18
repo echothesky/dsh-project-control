@@ -4,6 +4,7 @@
   "description": "Durable project memory for DeepSeek Harness: layered brief injection, decision/constraint/contract store with keyword recall, compaction handoff, module binding, on-demand skill export, and a Web board.",
   "type": "module",
   "main": "index.js",
+  "types": "index.d.ts",
   "scripts": {
     "test": "node --test test/*.test.mjs"
   },
@@ -16,6 +17,8 @@
   },
   "files": [
     "index.js",
+    "index.d.ts",
+    "lib/*.js",
     "client.js",
     "cordis.patch.yml",
     "locale/*.json",

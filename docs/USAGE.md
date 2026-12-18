@@ -318,6 +318,10 @@ project-memory/SKILL.md     how to use the tools, commands and layout
 
 Only name and description stay resident in the skill catalog; bodies load when the
 model calls the `skill` tool. Writes trigger a debounced re-export (1.5 s).
+The plugin also registers an explicit `dsh-project-control-skills` provider that
+walks up from the viewing cwd to the nearest `.git` or `.dsh/project` and scans
+that root's `.dsh/skills`; nested sessions without a `.git` marker therefore
+still discover exported skills. Its results are intentionally non-cacheable.
 
 ### 4.7 Data is files
 
@@ -327,6 +331,8 @@ model calls the `skill` tool. Writes trigger a debounced re-export (1.5 s).
 | `.dsh/project/entries/<type>/<id>.md` | Entries |
 | `.dsh/project/modules/<id>.md` | Module cards |
 | `.dsh/project/sessions.json` | Explicit session → module bindings |
+| `.dsh/project/worktrees.json` | Tracked isolated worktrees: session, module, branch, path, base commit |
+| `.dsh/project/.write.lock` | Transient cross-process write lease (removed on release) |
 | `.dsh/project/handoff/sessions/<session>.md` | Per-session handoff (canonical) |
 | `.dsh/project/handoff/sessions/<session>.turns.json` | Persisted periodic-handoff counter |
 | `.dsh/project/handoff/modules/<module>.md` | Latest handoff mirrored for a module |
@@ -334,8 +340,10 @@ model calls the `skill` tool. Writes trigger a debounced re-export (1.5 s).
 | `.dsh/project/brief.md` | Human-readable mirror of the current brief |
 | `.dsh/project/cache/search-index-v1.json` | Derived BM25F index; delete to rebuild |
 | `.dsh/project/cache/auto-recall-stats.json` | Derived auto-recall observability counters |
+| `.dsh/project/cache/brief-history.json` | Privacy-safe brief change summaries (counts/ids/titles only) |
 | `.dsh/project/usage.json` | Access-count / last-used sidecar (never rewrites entries) |
 | `.dsh/project/reviews/<backupId>/` | Optional archive backups and restore manifest |
+| `.dsh/backups/project-control-migrate-*/` | Pre-migration backups + manifest created by `project_migrate` apply |
 | `.dsh/skills/` | Generated skills |
 
 `projectRoot` is the nearest ancestor containing `.git` or an existing
@@ -421,12 +429,23 @@ Returns `{ path, generated, reason, nextStep, activeFiles, openQuestions }`.
 | `update` | `id` + any field | Create or update a card |
 | `bind` | `id` or `"none"` | Explicitly bind/unbind this session |
 | `open` | `id`, `worktree?` | Open a new module session (optionally isolated) |
+| `worktrees` | — | List tracked worktrees with exists/dirty/live/stale/age flags |
+| `close` | `id` (module id) or `sessionId`, `force?` | Close one tracked worktree; refuses dirty/live unless forced |
 
 `update` fields: `title`, `path`, `owner`, `status`
 (planned/active/paused/done), `deps`, `goal`, `contract`, `nextStep`, `tags`.
 `deps` must name existing modules; self-dependencies and cycles are rejected
 with the complete directed path. `list` includes any dependency errors found in
 hand-edited cards.
+
+`worktrees` tracks the session id, module, branch, checkout path and creation
+time in `.dsh/project/worktrees.json`. `close` first inspects `git status`
+(ignoring the plugin-owned `.dsh` memory attachment) and refuses uncommitted
+changes or a still-live member session unless `force: true`; it runs
+`git worktree remove` (force only when requested) and then non-force
+`git branch -d`, so unmerged branch history is kept. If the path already
+vanished it prunes stale administrative metadata. A tracked module with
+multiple worktrees requires passing `sessionId`.
 
 ### 5.5 `project_export`
 
@@ -470,6 +489,21 @@ read-only/subagent sessions. `apply` copies selected files to
 removes them from canonical `entries/`. `restore` refuses conflicting existing
 files, writes originals back, and leaves the backup/manifest for audit.
 
+### 5.8 `project_migrate`
+
+| Parameter | Meaning |
+|---|---|
+| `action` | `report` (default, read-only) / `apply` |
+
+Inspects `sessions.json`, `catalog.json`, `usage.json`,
+`cache/auto-recall-stats.json`, `cache/brief-history.json` and the derived search
+index for legacy/missing/outdated `schemaVersion` shapes. `report` returns the
+exact file list and changes without writing. `apply` requires a writable session,
+copies every changed file under `.dsh/backups/project-control-migrate-*/` with a
+manifest, then rewrites current `schemaVersion: 1` files atomically (or deletes a
+legacy derived search index so it rebuilds). It is idempotent; current state
+reports nothing to migrate.
+
 ---
 
 ## 6. Command reference
@@ -488,6 +522,8 @@ files, writes originals back, and leaves the backup/manifest for audit.
 | `/module use none` | Clear the explicit binding (cwd rule applies again) |
 | `/module open <id>` | Open a session bound to the module |
 | `/module open <id> --worktree` | Open it in an isolated Git worktree |
+| `/module worktrees` | List tracked worktrees, live/dirty/stale state and age |
+| `/module close <module\|sessionId> [--force]` | Close a tracked worktree; dirty/live checks apply |
 
 Commands act on the current session and never create model messages.
 
@@ -509,7 +545,16 @@ Contents:
 - **Automatic recall**: enabled/disabled, max hits/chars/min score/log flag and
   stats tiles (checks, with tokens, injected reminders, entries, zero-hit,
   deduped, restored after compaction) plus recently injected entry ids with
-  score and source-field names (no raw prompt);
+  score and source-field names and resolved entry title (no raw prompt/body);
+- **Recent brief changes**: timestamp, form (`brief`/`brief-update`/`resume`),
+  chars, active count and added/removed decision/question/contract titles from
+  the privacy-safe history; bodies and pinned `brief.notes.md` text are never
+  stored;
+- **Editable form**: Add entry, Edit, Supersede, Reject, Restore, Mark stale,
+  Preview diff, Save/Cancel and Re-export skills. The form edits type/status/
+  module, title/body Markdown, tags/scope lists, confidence, review/expiry
+  timestamps and contract structured fields. Supersede creates a new record
+  pointing at the old id and marks the old one superseded;
 - **Search**: id/title/summary/tags/module/key/scope;
 - **Type filter**: all, decision, constraint, glossary, question, contract, note;
 - **Module filter**: all modules / one module;
@@ -519,8 +564,18 @@ Contents:
   the full body;
 - **Refresh** button.
 
-The panel is **read-only**; writes go through tools and commands. Data comes from
-the Host API under `/dsh-project/api/*`.
+The read routes are read-only; writes go through `POST
+/dsh-project/api/mutate` with `{sessionId, action, id?, entry?, target?, ...}` and
+actions `preview`, `create`, `update`, `reject`, `restore`, `mark-stale`,
+`supersede`, `export`. Previews return line diff rows and never write. DSH's
+WebServer already protects every route with authenticated HttpOnly Cookie +
+Host/Origin/Sec-Fetch-Site checks (`auth: 'required'`); the mutation handler
+additionally requires an `owner` peer principal, exact JSON content type, a
+bounded 64 KiB body and the same-origin `x-dsh-project-api: mutate` header. It
+reuses `assertWritable` (read-only/subagent writes → 403), the per-project
+queue + cross-process lock and atomic writes. The browser never supplies a
+project root or file path. Data comes from the Host API under
+`/dsh-project/api/*`.
 
 If the tab does not appear after the first install: restart the app once. After
 later bundle changes: refresh the page.
@@ -529,8 +584,12 @@ later bundle changes: refresh the page.
 
 ## 8. Hand-editing and file formats
 
-Everything is editable by hand, but **manual edits do not trigger auto-export** —
-run `/project export` or call `project_export` afterwards.
+Everything is editable by hand. With `watchProjectFiles: true` (default) a
+recursive watcher invalidates brief/module/search caches when canonical entries,
+modules, `brief.notes.md`, `sessions.json` or handoff files change and schedules
+auto-export when `autoExport` is enabled. If recursive watching is unsupported
+the TTL/mtime-size reconciliation still picks edits up on the next lookup; run
+`/project export` or `project_export` for immediate manual re-export.
 
 ### 8.1 brief.notes.md
 
@@ -694,6 +753,7 @@ Configuration lives on the `dsh-project` bundle row:
     autoRecallMinScore: 4
     autoRecallLog: false
     autoRecallStats: true
+    briefHistory: true
     subagentBriefChars: 600
     searchIndex: true
     usageTracking: true
@@ -701,6 +761,8 @@ Configuration lives on the `dsh-project` bundle row:
     reviewConfidenceThreshold: 0.4
     auditStaleDays: 180
     auditNoteAgeDays: 30
+    worktreeAutoCleanupDays: 0
+    watchProjectFiles: true
     readOnly: false
 ```
 
@@ -719,6 +781,7 @@ Configuration lives on the `dsh-project` bundle row:
 | `autoRecallMinScore` | 4 | Raise to 6–8 to suppress body-only hits; lower to 2–3 only if recall is too sparse. Scope matches add 8 |
 | `autoRecallLog` | false | Enable for an info log line per check with tokens count, ids and score-source fields |
 | `autoRecallStats` | true | Derived counters in `cache/auto-recall-stats.json`; set false to disable writes |
+| `briefHistory` | true | Privacy-safe brief summaries in `cache/brief-history.json`; set false to disable |
 | `subagentBriefChars` | 600 | Smaller brief budget for inherited read-only subagent/team sessions (capped by `maxBriefChars`) |
 | `searchIndex` | true | Local BM25F index; set false to force the Markdown scan fallback or for troubleshooting |
 | `usageTracking` | true | Maintain sidecar `usage.json` for `accessCount` / `lastUsedAt`; never rewrites entry content |
@@ -726,6 +789,8 @@ Configuration lives on the `dsh-project` bundle row:
 | `reviewConfidenceThreshold` | 0.4 | Active entries below this confidence are candidates for the `low-confidence` rule |
 | `auditStaleDays` | 180 | Age threshold (days) for `stale-active` audit findings |
 | `auditNoteAgeDays` | 30 | Age threshold for active notes (`unarchived-note`) and the `stale-note` review rule |
+| `worktreeAutoCleanupDays` | 0 | When >0, throttled hourly sweep closes non-live clean tracked worktrees older than this; dirty ones stay |
+| `watchProjectFiles` | true | Recursive direct-edit watcher for cache invalidation/auto export |
 | `readOnly` | false | Set true for read/inject/recall only; blocks all tool, command and automatic memory writes (`project_export` dryRun still works) |
 
 ---
@@ -868,6 +933,17 @@ tuning `maxBriefChars`.
   a manifest; restore with `project_review` or `/project restore <backupId>`
   while `reviewEnabled: true`. Never delete `reviews/` before confirming you no
   longer need rollback.
+- **Schema migration**: run `project_migrate({action:"report"})` first; `apply`
+  backs up every legacy/outdated state/cache file under
+  `.dsh/backups/project-control-migrate-*/` then writes `schemaVersion: 1`.
+  `catalog.json`, `usage.json`, recall statistics, brief history and the search
+  index are derived; canonical Markdown entries need no field backfill.
+- **Cross-process locking**: a `.write.lock` JSON lease records pid/host/token;
+  the holder refreshes its mtime. Defaults wait up to 30 s and treat a lease
+  older than 120 s as stale (renamed aside and removed). With `ctx.fs` active,
+  project content reads/listings/atomic writes/deletes use the resolved
+  `sandboxPolicy`; Node `fs` is the fallback and still implements lock
+  `open(wx)`, mkdir/symlink/copy primitives absent from the fs interface.
 
 ---
 
@@ -882,11 +958,14 @@ tuning `maxBriefChars`.
 │   ├── entries/{decision,constraint,glossary,question,contract,note}/
 │   ├── modules/
 │   ├── sessions.json
+│   ├── worktrees.json
+│   ├── .write.lock (transient)
 │   ├── handoff/sessions/<session>.md
 │   ├── handoff/sessions/<session>.turns.json
 │   ├── handoff/modules/<module>.md
 │   ├── cache/search-index-v1.json
 │   ├── cache/auto-recall-stats.json
+│   ├── cache/brief-history.json
 │   ├── usage.json
 │   ├── reviews/<backupId>/manifest.json + entries/...
 │   ├── catalog.json
@@ -897,15 +976,17 @@ tuning `maxBriefChars`.
     └── project-memory/SKILL.md
 ```
 
-### 14.2 HTTP API (used by the panel, read-only)
+### 14.2 HTTP API (used by the panel)
 
 | Route | Parameters | Returns |
 |---|---|---|
 | `GET /dsh-project/api/state` | `sessionId` | Project dir, counts, entries (with lifecycle/contract/usage fields), modules (with deps/tags), binding, brief, handoff, `graph` (nodes/edges/breakingChains/errors) and `autoRecall` stats/config |
 | `GET /dsh-project/api/entry` | `sessionId`, `path=entries/<type>/<id>.md` | Entry body |
+| `POST /dsh-project/api/mutate` | JSON body `{sessionId, action, ...}`; headers `content-type: application/json`, `x-dsh-project-api: mutate`; owner auth cookie | `{ok:true, action, applied, id?, entry?, diff?, summary?, written?, ...}` or JSON error |
 
 Registered only when the composition mounts `webServer`; paths are whitelisted and
-confined to the project.
+confined to the project. `mutate` requires owner peer, at most 64 KiB body and
+forwards only validated fields to the shared mutation service.
 
 ### 14.3 Compatibility
 

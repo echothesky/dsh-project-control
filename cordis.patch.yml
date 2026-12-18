@@ -17,6 +17,7 @@
         autoRecallMinScore: 4
         autoRecallLog: false
         autoRecallStats: true
+        briefHistory: true
         subagentBriefChars: 600
         searchIndex: true
         usageTracking: true
@@ -24,4 +25,6 @@
         reviewConfidenceThreshold: 0.4
         auditStaleDays: 180
         auditNoteAgeDays: 30
+        worktreeAutoCleanupDays: 0
+        watchProjectFiles: true
         readOnly: false

@@ -93,6 +93,7 @@ export async function createHarness(cwd, config = {}, options = {}) {
       },
     ],
   ])
+  for (const [name, service] of Object.entries(options.services ?? {})) services.set(name, service)
   const ctx = {
     logger: {
       info: (...args) => logs.info.push(args),
@@ -127,6 +128,9 @@ export async function createHarness(cwd, config = {}, options = {}) {
       callback()
     },
     get(name) {
+      if (name === 'agents') return ctx.agents
+      if (name === 'workingDirectory') return ctx.workingDirectory
+      if (name === 'sessions') return ctx.sessions
       return services.get(name)
     },
     workingDirectory: {
@@ -147,7 +151,8 @@ export async function createHarness(cwd, config = {}, options = {}) {
       get(id) {
         return agents.get(id)
       },
-      async create() {
+      async create(request) {
+        if (typeof options.createAgent === 'function') return options.createAgent(request, addSession)
         throw new Error('agents.create is not configured in this test harness')
       },
     },
@@ -172,7 +177,7 @@ export async function createHarness(cwd, config = {}, options = {}) {
     return Promise.all(handlers.map((handler) => handler(...args)))
   }
 
-  async function apiJson(path, query = {}) {
+  async function apiJson(path, query = {}, options = {}) {
     const route = routes.get(path)
     if (route === undefined) throw new Error(`route not registered: ${path}`)
     let status = 200
@@ -180,7 +185,14 @@ export async function createHarness(cwd, config = {}, options = {}) {
     let raw = ''
     const url = new URL(path, 'http://localhost')
     for (const [key, value] of Object.entries(query)) url.searchParams.set(key, value)
-    const req = { url: `${url.pathname}${url.search}` }
+    const headersIn = {}
+    for (const [key, value] of Object.entries(options.headers ?? {})) headersIn[key.toLowerCase()] = value
+    const req = {
+      url: `${url.pathname}${url.search}`,
+      method: options.method ?? 'GET',
+      headers: headersIn,
+      ...(options.body !== undefined ? { body: options.body } : {}),
+    }
     const res = {
       get statusCode() {
         return status
@@ -195,8 +207,25 @@ export async function createHarness(cwd, config = {}, options = {}) {
         raw = typeof chunk === 'string' ? chunk : Buffer.from(chunk).toString('utf8')
       },
     }
-    await route.handler(req, res)
+    await route.handler(req, res, { principal: { kind: 'owner' } })
     return { status, headers, body: JSON.parse(raw) }
+  }
+
+  async function apiMutate(payload, targetSessionId = options.sessionId ?? 'session-test') {
+    return apiJson(
+      '/dsh-project/api/mutate',
+      {},
+      {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'x-dsh-project-api': 'mutate' },
+        body: { ...payload, sessionId: targetSessionId },
+      },
+    )
+  }
+
+  function removeAgent(id) {
+    agents.delete(id)
+    sessions.delete(id)
   }
 
   function dispose() {
@@ -215,10 +244,12 @@ export async function createHarness(cwd, config = {}, options = {}) {
     session,
     agent,
     addSession,
+    removeAgent,
     executeTool,
     executeCommand,
     fire,
     apiJson,
+    apiMutate,
     dispose,
   }
 }

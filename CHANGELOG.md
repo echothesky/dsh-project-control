@@ -2,7 +2,7 @@
 
 All notable changes to this project are documented here.
 
-## [Unreleased] — P1 memory deepening
+## [Unreleased] — P1 memory deepening + P2 collaboration hardening
 
 ### Added
 
@@ -60,21 +60,80 @@ All notable changes to this project are documented here.
   `reviewEnabled`, `reviewConfidenceThreshold`, `auditStaleDays`,
   `auditNoteAgeDays`.
 
+### Added — P2 collaboration and platform hardening
+
+- Editable Web panel and guarded write route `POST /dsh-project/api/mutate`:
+  create, update, supersede, reject, restore rejected/proposed, mark stale,
+  preview line diff and manual skill re-export. Every mutation reuses
+  `assertWritable`, the project write queue/lease and atomic replacement;
+  previews and export dry-run logic remain read-only. HTTP handling requires
+  owner peer (`auth: 'required'`), exact JSON content type, 64 KiB bounded body
+  and same-origin `x-dsh-project-api: mutate` header.
+- Privacy-safe brief history sidecar (`cache/brief-history.json`): timestamp,
+  form, digest, character budget, counts and clipped decision/question/contract
+  titles only; never stores bodies or `brief.notes.md`. The panel shows recent
+  added/removed title summaries and resolved titles/scores for recent automatic
+  recall hits without raw prompts.
+- Cross-process project write lock `.write.lock`: JSON pid/host/token lease with
+  heartbeat mtime refresh, 30 s wait timeout, 120 s stale lease reclaim and
+  holder diagnostics; in-process Promise queue remains the first layer.
+- `ctx.fs` facade: project reads/listings/stat/atomic writes/file deletes use
+  the Host filesystem service plus resolved `sandboxPolicy` when available;
+  Node `fs/promises` remains fallback for minimal/test hosts and interface gaps.
+- Git worktree commands use literal argv via `ctx.subprocess` (and
+  `ctx.sandbox.confine` for restricted policies) when available; `execFile` is
+  only the minimal/test fallback.
+- Worktree lifecycle tracking in `worktrees.json`: new `project_module`
+  actions `worktrees` and `close`, `/module worktrees` and `/module close`;
+  dirty/live checkout protection, non-force branch deletion (keeps unmerged
+  history), missing-path prune and optional throttled age cleanup via
+  `worktreeAutoCleanupDays` (default 0 disabled).
+- Explicit `dsh-project-control-skills` provider walks up to `.dsh/project`
+  (not only `.git`), so nested sessions discover exported skills without a
+  repo marker; non-cacheable for immediate refresh after export/direct edits.
+- Recursive project state watcher (`watchProjectFiles`, default true): direct
+  edits under entries/modules/notes/bindings/handoff invalidate caches and
+  schedule auto-export when `autoExport` is on; TTL/mtime reconciliation stays
+  the fallback when recursive watching is unsupported.
+- `project_migrate` report/apply for versioned state/cache files with pre-write
+  backups under `.dsh/backups/project-control-migrate-*/` and manifest;
+  current `schemaVersion` normalizers for sessions, catalog, usage, recall
+  stats, brief history and derived search index. `sessions.json`,
+  `worktrees.json` tracking and backup files documented.
+- Host implementation split under `lib/` into `store`, `search`, `brief`,
+  `handoff`, `governance`, `skills`, `worktrees`, `subagent-binding`, `tools`,
+  `web-api`, `io`, `lock` and `plugin` modules with JSDoc; `index.js` remains
+  the single npm entry re-exporting `name`/`inject`/`apply`, with public
+  typings in `index.d.ts` and `lib/*.js` included in the package.
+- Config additions: `briefHistory`, `watchProjectFiles`,
+  `worktreeAutoCleanupDays`; package compatibility declares verified
+  Harness `0.3.0-rc.4` alongside `0.3.0-rc.3`.
+
 ### Fixed
 
 - Audit resolves all supersede links against the full entry map before checking
   them, so valid forward references are not reported as broken.
+- `project_module update`/`open` now invalidate the discovered-project cache
+  when they create `.dsh/project`, so immediate `/module` commands see it.
 
 ### Tests / Docs
 
 - New regression files `test/search-index.test.mjs`,
-  `test/lifecycle.test.mjs`, `test/contracts-graph.test.mjs` (39 tests total)
+  `test/lifecycle.test.mjs`, `test/contracts-graph.test.mjs` (P1, 39 tests)
   cover BM25F ranking/fields, 800-entry latency, cache delete/corruption
   rebuild, incremental edits, fallback, glob/tag scopes, usage sidecar, expiry
   filtering, observability counters, audit immutability, backup/restore,
   dependency validation, structured contract skills and graph payloads.
 - README, Chinese README and both usage guides document the new tools, commands,
   configuration, storage layout and API payloads.
+- P2 regression files `test/lock.test.mjs`, `test/migrations.test.mjs`,
+  `test/web-edit.test.mjs`, `test/worktrees.test.mjs`, `test/watch.test.mjs`,
+  `test/skill-discovery.test.mjs`, `test/context-services.test.mjs` (51 tests
+  total) cover multi-process lock/counter races and stale leases, schema
+  migrations with backups, mutate transport/auth/guards/diff/brief privacy,
+  worktree dirty/live/force close, watcher invalidation/auto export, explicit
+  skill provider without `.git`, ctx.fs routing/sandbox policy and
+  ctx.subprocess literal argv/confinement.
 
 ## [0.4.0] - 2026-12-18
 
