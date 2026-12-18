@@ -322,7 +322,7 @@ model chooses the tool.
 | `tags` | string[] | | Up to 8 retrieval tags |
 | `status` | enum | | `active` (default) / `rejected` / `proposed` / `breaking` |
 | `supersedes` | string[] | | Entry ids replaced by this one; they become `superseded` |
-| `scope` | string[] | | Free-form path/module prefixes |
+| `scope` | string[] | | Path prefixes or module ids. Matching active files / the bound module boosts recall ranking and enables automatic recall |
 | `module` | string | | Owning module id; defaults to the bound module, `"none"` for project level |
 
 Returns `{ id, path, type, entries, briefChars, module }`. Example:
@@ -572,6 +572,9 @@ Configuration lives on the `dsh-project` bundle row:
     handoffEveryTurns: 10
     autoExport: true
     autoExportDelayMs: 1500
+    autoRecall: true
+    autoRecallMaxHits: 2
+    autoRecallChars: 360
     readOnly: false
 ```
 
@@ -584,6 +587,9 @@ Configuration lives on the `dsh-project` bundle row:
 | `handoffEveryTurns` | 10 | Lower to 5 for long tasks |
 | `autoExport` | true | Disable if writes should not touch disk; export manually |
 | `autoExportDelayMs` | 1500 | Raise to 3000 for batch writes |
+| `autoRecall` | true | Disable to rely on explicit `project_recall` only |
+| `autoRecallMaxHits` | 2 | Lower to 1 for very small-context sessions; raise to 3–5 for broad recall |
+| `autoRecallChars` | 360 | Character budget for the reminder body; keep below `maxBriefChars` |
 | `readOnly` | false | Set true for read/inject/recall only; blocks all tool, command and automatic memory writes (`project_export` dryRun still works) |
 
 ---

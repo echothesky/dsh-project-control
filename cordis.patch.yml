@@ -11,4 +11,7 @@
         handoffEveryTurns: 10
         autoExport: true
         autoExportDelayMs: 1500
+        autoRecall: true
+        autoRecallMaxHits: 2
+        autoRecallChars: 360
         readOnly: false

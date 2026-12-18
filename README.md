@@ -43,6 +43,11 @@ brief. No embeddings, no vector database, no network calls.
 - **Durable store**: decisions, constraints, glossary terms, open questions and
   contracts, one Markdown file per entry. Written by the model through one tool,
   fetched by exact keyword matching — no embeddings, no vector database.
+- **Automatic recall**: before a step, active memories matching the current
+  prompt or the entry's `scope` (bound module id or recently touched file paths)
+  are surfaced in a small, separately budgeted reminder. This is on by default
+  and can be tuned or disabled with `autoRecall`, `autoRecallMaxHits` and
+  `autoRecallChars`.
 - **Compaction handoff**: on `compaction/end` a session-scoped resume snapshot is
   written and a short resume brief is injected on the next request. Module-bound
   sessions also mirror the snapshot to their module so a teammate can pick it up.
@@ -108,6 +113,13 @@ a sourced `user/message` (`source.kind = "dsh-project"`) through `agent/pre-step
 Each injection carries a digest; a resumed session that already shows the same
 digest is not injected again. Failures degrade to no injection.
 
+**Automatic recall.** With `autoRecall: true`, each step also scores active
+entries against keywords from the latest user prompt and the `scope` paths of
+the bound module, recent file activity and current working directory. Only a
+few confident hits are appended as a separate sourced `auto-recall` message;
+rejected/superseded entries and unrelated modules are ignored. Repeated steps
+with the same visible recall do not inject it again.
+
 **Modules and binding.** A session binds to a module by, in order: an explicit
 override (`/module use <id>`, stored in `sessions.json`), the longest module
 `path` containing the session cwd, then project level (the "integration
@@ -171,6 +183,9 @@ review, diff, version and hand-edit:
 | `handoffEveryTurns` | `10` | Turn interval for the periodic handoff |
 | `autoExport` | `true` | Re-export skills after writes |
 | `autoExportDelayMs` | `1500` | Debounce window (200–10000 ms) |
+| `autoRecall` | `true` | Inject scoped automatic memory reminders |
+| `autoRecallMaxHits` | `2` | Maximum entries per automatic reminder (1–5) |
+| `autoRecallChars` | `360` | Character budget for the automatic reminder body |
 | `readOnly` | `false` | Read/inject/recall only: block every tool, command and automatic memory write |
 
 ## Documentation

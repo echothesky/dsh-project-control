@@ -285,7 +285,7 @@ project-memory/SKILL.md     工具/命令/目录使用说明
 | `tags` | string[] | | ≤8 个检索标签 |
 | `status` | enum | | `active`（默认）/`rejected`/`proposed`/`breaking` |
 | `supersedes` | string[] | | 被本条目取代的 id，旧条目自动标记 `superseded` |
-| `scope` | string[] | | 路径/模块前缀（自由文本） |
+| `scope` | string[] | | 路径前缀或模块 id；命中最近读写文件或绑定模块时提升召回排序，并触发自动召回 |
 | `module` | string | | 所属模块 id；默认会话绑定模块，`"none"` 表示项目级 |
 
 返回：`{ id, path, type, entries, briefChars, module }`。
@@ -540,6 +540,9 @@ module: docs
     handoffEveryTurns: 10
     autoExport: true
     autoExportDelayMs: 1500
+    autoRecall: true
+    autoRecallMaxHits: 2
+    autoRecallChars: 360
     readOnly: false
 ```
 
@@ -552,6 +555,9 @@ module: docs
 | `handoffEveryTurns` | 10 | 长任务可降到 5；短任务可保持 10 |
 | `autoExport` | true | 不想让写操作触发磁盘写入时可关掉，改手动导出 |
 | `autoExportDelayMs` | 1500 | 批量写入多时可加大到 3000，减少重复导出 |
+| `autoRecall` | true | 关掉后只靠显式 `project_recall` |
+| `autoRecallMaxHits` | 2 | 上下文很小的会话可降到 1；需要更宽召回可升到 3–5 |
+| `autoRecallChars` | 360 | 自动召回正文的字符预算，建议不超过 `maxBriefChars` |
 | `readOnly` | false | 设为 true 后只注入/检索：所有工具、命令和自动写入都被禁止（`project_export` 的 dryRun 仍可用） |
 
 ---

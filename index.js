@@ -1476,7 +1476,167 @@ function queryTokens(query) {
   return tokens.filter((token) => token.length > 0)
 }
 
-function scoreEntry(entry, tokens) {
+const AUTO_RECALL_STOP_WORDS = new Set([
+  'the', 'and', 'for', 'with', 'that', 'this', 'from', 'have', 'you', 'your', 'can',
+  'will', 'not', 'are', 'was', 'were', 'but', 'into', 'about', 'after', 'before',
+])
+const AUTO_RECALL_STOP_BIGRAMS = new Set([
+  '这个', '那个', '这些', '那些', '一些', '我们', '你们', '他们', '可以', '一下',
+  '帮我', '现在', '已经', '没有', '一个', '是否', '什么', '怎么', '还有', '以及',
+  '或者', '因为', '所以', '但是', '就是', '只是', '比较', '非常', '之前', '之后',
+  '里面', '后续', '最后', '全部', '一起', '开始', '继续', '需要', '应该', '如果',
+  '然后', '进行', '关于', '对于', '这里', '那里', '时候', '问题', '项目', '工作',
+  '使用', '查看', '检查', '处理', '完成', '修改', '生成', '不要', '不能', '可能',
+])
+
+/** Lightweight keyword extraction for automatic recall from natural-language prompts. */
+function autoRecallTokens(text) {
+  const lower = String(text ?? '').toLowerCase()
+  const tokens = new Set()
+  for (const match of lower.matchAll(/[a-z0-9_]{3,}/g)) {
+    if (!AUTO_RECALL_STOP_WORDS.has(match[0])) tokens.add(match[0])
+  }
+  for (const run of lower.match(/[\p{Script=Han}]+/gu) ?? []) {
+    for (let index = 0; index + 1 < run.length; index += 1) {
+      const bigram = run.slice(index, index + 2)
+      if (!AUTO_RECALL_STOP_BIGRAMS.has(bigram)) tokens.add(bigram)
+    }
+  }
+  return [...tokens]
+}
+
+function latestHumanText(messages) {
+  for (const message of [...(messages ?? [])].reverse()) {
+    if (message?.role !== 'user' || message.source?.kind !== 'user') continue
+    const text = (message.content ?? [])
+      .filter((block) => block?.type === 'text')
+      .map((block) => block.text)
+      .join(' ')
+      .trim()
+    if (text.length > 0) return text
+  }
+  return ''
+}
+
+function normalizeScopePath(value) {
+  let text = String(value ?? '').trim().replace(/\\/g, '/').toLowerCase()
+  while (text.startsWith('./')) text = text.slice(2)
+  return text.replace(/\/+$/, '')
+}
+
+function pathHasPrefix(path, prefix) {
+  return prefix.length > 0 && (path === prefix || path.startsWith(`${prefix}/`))
+}
+
+/** Build the path/module context that gives an entry's `scope` field meaning. */
+function buildScopeContext({ cwd, projectRoot, binding, files = [] }) {
+  const paths = new Set()
+  const cwdRelative = normalizeScopePath(relative(projectRoot, resolve(cwd)))
+  if (cwdRelative.length > 0 && !cwdRelative.startsWith('..') && !isAbsolute(cwdRelative)) {
+    paths.add(cwdRelative)
+  }
+  for (const file of files) {
+    const normalized = normalizeScopePath(file)
+    if (normalized.length > 0 && !normalized.startsWith('..')) paths.add(normalized)
+  }
+  if (binding?.module?.path) {
+    const modulePath = normalizeScopePath(binding.module.path)
+    if (modulePath.length > 0) paths.add(modulePath)
+  }
+  return {
+    paths: [...paths],
+    moduleId: binding?.module?.id ?? null,
+    modules: (binding?.modules ?? []).map((module) => ({
+      id: module.id,
+      path: normalizeScopePath(module.path),
+    })),
+  }
+}
+
+function entryMatchesScope(entry, context) {
+  if (!Array.isArray(entry.scope) || entry.scope.length === 0) return false
+  for (const raw of entry.scope) {
+    const scope = normalizeScopePath(raw)
+    if (scope.length === 0) continue
+    if (context.moduleId !== null && scope === context.moduleId.toLowerCase()) return true
+    if (context.paths.some((path) => pathHasPrefix(path, scope))) return true
+    for (const module of context.modules) {
+      if (scope !== module.id.toLowerCase()) continue
+      if (context.moduleId === module.id) return true
+      if (module.path.length > 0 && context.paths.some((path) => pathHasPrefix(path, module.path))) {
+        return true
+      }
+    }
+  }
+  return false
+}
+
+function autoRecallScore(entry, tokens, options = {}) {
+  const title = entry.title.toLowerCase()
+  const body = String(entry.body ?? '').toLowerCase()
+  const tags = entry.tags.map((tag) => tag.toLowerCase())
+  let tokenScore = 0
+  let strongHits = 0
+  let bodyHits = 0
+  for (const token of tokens) {
+    if (title.includes(token)) {
+      tokenScore += 6
+      strongHits += 1
+    } else if (tags.some((tag) => tag.includes(token))) {
+      tokenScore += 4
+      strongHits += 1
+    } else if (body.includes(token)) {
+      tokenScore += 2
+      bodyHits += 1
+    }
+  }
+  const scopeMatched = options.scopeMatched === true
+  if (!scopeMatched && strongHits === 0 && bodyHits < 2) return 0
+  return (
+    tokenScore +
+    (scopeMatched ? 8 : 0) +
+    (entry.module !== null && entry.module === options.moduleId ? 1 : 0)
+  )
+}
+
+function selectAutoRecall(entries, { tokens, scopeContext, binding, maxHits }) {
+  const selected = []
+  for (const entry of entries) {
+    if (entry.status !== 'active') continue
+    const scopeMatched = entryMatchesScope(entry, scopeContext)
+    if (entry.module !== null && entry.module !== binding.module?.id && !scopeMatched) continue
+    const score = autoRecallScore(entry, tokens, { scopeMatched, moduleId: binding.module?.id ?? null })
+    if (score > 0) selected.push({ entry, score })
+  }
+  selected.sort(
+    (left, right) =>
+      right.score - left.score ||
+      String(right.entry.updated).localeCompare(String(left.entry.updated)),
+  )
+  return selected.slice(0, maxHits)
+}
+
+function renderAutoRecall(selected, config) {
+  if (selected.length === 0) return null
+  const header = '自动召回的项目记忆（按当前对话与文件范围匹配；请核对后使用，细节用 project_recall 查询）'
+  const blocks = selected.map(({ entry }, index) => ({
+    priority: index,
+    text: `- [${entry.type}] ${clip(entry.title, 60)} — ${clip(summaryOf(entry), 90)} (${entry.id})`,
+  }))
+  const body = assembleBrief(blocks, Math.max(100, config.autoRecallChars - header.length - 12))
+  if (body.length === 0) return null
+  const text = [
+    '<system-reminder data-dsh-project="auto-recall" data-digest="__DIGEST__">',
+    escapeFrame(header),
+    '',
+    escapeFrame(body),
+    '</system-reminder>',
+  ].join('\n')
+  const digest = digestOf(text.replace('__DIGEST__', 'digest-placeholder'))
+  return { text: text.replace('__DIGEST__', digest), digest }
+}
+
+function scoreEntry(entry, tokens, scopeMatched = false) {
   const title = entry.title.toLowerCase()
   const body = String(entry.body ?? '').toLowerCase()
   const tags = entry.tags.map((tag) => tag.toLowerCase())
@@ -1491,6 +1651,7 @@ function scoreEntry(entry, tokens) {
   // tie-breakers between matching entries; they must never make an unrelated
   // entry look like a hit.
   if (score === 0) return 0
+  if (scopeMatched) score += 4
   if (entry.status === 'active') score += 2
   const stamp = Date.parse(entry.updated || entry.created || '')
   if (Number.isFinite(stamp)) {
@@ -1533,7 +1694,32 @@ function visibleBriefDigest(session) {
     let found = null
     for (const message of session.deriveMessages()) {
       const source = message?.source
-      if (source?.kind === SOURCE_KIND && typeof source.digest === 'string') found = source.digest
+      if (
+        source?.kind === SOURCE_KIND &&
+        source.form !== 'auto-recall' &&
+        typeof source.digest === 'string'
+      ) {
+        found = source.digest
+      }
+    }
+    return found
+  } catch {
+    return null
+  }
+}
+
+function visibleAutoRecallDigest(session) {
+  try {
+    let found = null
+    for (const message of session.deriveMessages()) {
+      const source = message?.source
+      if (
+        source?.kind === SOURCE_KIND &&
+        source.form === 'auto-recall' &&
+        typeof source.digest === 'string'
+      ) {
+        found = source.digest
+      }
     }
     return found
   } catch {
@@ -1583,6 +1769,9 @@ export function apply(ctx, rawConfig) {
     handoffEveryTurns: clampInt(rawConfig?.handoffEveryTurns, 10, 1, 100),
     autoExport: rawConfig?.autoExport !== false,
     autoExportDelayMs: clampInt(rawConfig?.autoExportDelayMs, 1500, 200, 10000),
+    autoRecall: rawConfig?.autoRecall !== false,
+    autoRecallMaxHits: clampInt(rawConfig?.autoRecallMaxHits, 2, 1, 5),
+    autoRecallChars: clampInt(rawConfig?.autoRecallChars, 360, 160, 1200),
     readOnly: rawConfig?.readOnly === true,
   }
 
@@ -1611,6 +1800,7 @@ export function apply(ctx, rawConfig) {
       if (brief === null) return decision
 
       const state = stateFor(session)
+      let output = decision
       if (state.pendingResume === true) {
         const pendingHandoff = handoffJobs.get(session.id)
         if (pendingHandoff !== undefined) await pendingHandoff
@@ -1628,28 +1818,62 @@ export function apply(ctx, rawConfig) {
           lastClaimedResume >= 0
             ? decision.messages.toSpliced(lastClaimedResume + 1, 0, resumeMessage)
             : decision.messages.concat(resumeMessage)
-        return { ...decision, messages: enteredResume }
-      }
-      const visible = visibleBriefDigest(session)
-      if (visible === brief.digest) {
-        state.digest = brief.digest
-        state.injected = true
-        return decision
-      }
-      if (state.digest === brief.digest && state.injected) return decision
+        output = { ...decision, messages: enteredResume }
+      } else {
+        const visible = visibleBriefDigest(session)
+        if (visible === brief.digest) {
+          state.digest = brief.digest
+          state.injected = true
+        } else if (!(state.digest === brief.digest && state.injected)) {
+          const form = state.injected ? 'brief-update' : 'brief'
+          const message = makeInjectedMessage(renderInjection(brief, state.injected), brief.digest, form)
+          state.digest = brief.digest
+          state.injected = true
 
-      const form = state.injected ? 'brief-update' : 'brief'
-      const message = makeInjectedMessage(renderInjection(brief, state.injected), brief.digest, form)
-      state.digest = brief.digest
-      state.injected = true
+          const claimed = payload.messages ?? []
+          const lastClaimed = decision.messages.findLastIndex((candidate) => claimed.includes(candidate))
+          const entered =
+            lastClaimed >= 0
+              ? decision.messages.toSpliced(lastClaimed + 1, 0, message)
+              : decision.messages.concat(message)
+          output = { ...decision, messages: entered }
+        }
+      }
 
-      const claimed = payload.messages ?? []
-      const lastClaimed = decision.messages.findLastIndex((candidate) => claimed.includes(candidate))
-      const entered =
-        lastClaimed >= 0
-          ? decision.messages.toSpliced(lastClaimed + 1, 0, message)
-          : decision.messages.concat(message)
-      return { ...decision, messages: entered }
+      if (config.autoRecall) {
+        try {
+          const activity = collectActivity(session, { cwd, projectRoot: project.root })
+          const promptText = latestHumanText(payload.messages) || activity.lastUser
+          const tokens = autoRecallTokens(promptText)
+          const scopeContext = buildScopeContext({
+            cwd,
+            projectRoot: project.root,
+            binding,
+            files: activity.activeFiles,
+          })
+          const entries = briefCache.get(project.dir)?.entries ?? (await readEntries(project.dir))
+          const selected = selectAutoRecall(entries, {
+            tokens,
+            scopeContext,
+            binding,
+            maxHits: config.autoRecallMaxHits,
+          })
+          if (selected.length > 0) {
+            const recall = renderAutoRecall(selected, config)
+            if (recall !== null && visibleAutoRecallDigest(session) !== recall.digest) {
+              const recallMessage = makeInjectedMessage(recall.text, recall.digest, 'auto-recall')
+              output = { ...output, messages: output.messages.concat(recallMessage) }
+            }
+          }
+        } catch (error) {
+          try {
+            ctx.logger.warn('dsh-project: automatic recall skipped: %o', error)
+          } catch {
+            // logging must never fail the step
+          }
+        }
+      }
+      return output
     } catch (error) {
       try {
         ctx.logger.warn('dsh-project: brief injection skipped: %o', error)
@@ -2117,12 +2341,22 @@ export function apply(ctx, rawConfig) {
         )
         const query = typeof args.query === 'string' ? args.query.trim() : ''
         const limit = clampInt(args.limit, config.maxRecallHits, 1, 10)
+        const activity = collectActivity(session, { cwd, projectRoot: project.root })
+        const scopeContext = buildScopeContext({
+          cwd,
+          projectRoot: project.root,
+          binding,
+          files: activity.activeFiles,
+        })
 
         let ranked = filtered
         if (query.length > 0) {
           const tokens = queryTokens(query)
           ranked = filtered
-            .map((entry) => ({ entry, score: scoreEntry(entry, tokens) }))
+            .map((entry) => ({
+              entry,
+              score: scoreEntry(entry, tokens, entryMatchesScope(entry, scopeContext)),
+            }))
             .filter((candidate) => candidate.score > 0)
             .sort((left, right) => right.score - left.score || String(right.entry.updated).localeCompare(String(left.entry.updated)))
             .map((candidate) => candidate.entry)

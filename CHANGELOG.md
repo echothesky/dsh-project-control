@@ -12,6 +12,17 @@ All notable changes to this project are documented here.
 - Canonical files are written to a temporary sibling and atomically renamed;
   failed atomic writes clean up their temporary file and propagate the error.
 
+### Added
+
+- `scope` is now active: entry scopes match path prefixes or module ids against
+  the bound module, current working directory and recent read/write activity,
+  boosting `project_recall` ranking.
+- Automatic recall (`autoRecall`, on by default) scores active entries against
+  natural-language prompt keywords and scope context, injecting up to
+  `autoRecallMaxHits` concise entries in a separate budgeted
+  `auto-recall` reminder. Rejected/superseded entries and unrelated modules are
+  excluded, and identical visible recalls are not injected again.
+
 ## [0.3.0] - 2026-12-17
 
 ### Added
