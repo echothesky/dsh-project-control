@@ -201,6 +201,9 @@ module.
   shows the same digest is not injected again.
 - **Compaction-safe**: the brief can be compacted away; that is expected. Truth
   stays in files and is restored by the resume brief.
+- **Automatic recall**: when `autoRecall` is enabled, prompt keywords and
+  `scope` matches against the bound module / recent file activity can append a
+  separate `auto-recall` reminder with at most `autoRecallMaxHits` active entries.
 
 ### 4.2 Entries
 
@@ -236,6 +239,14 @@ The module layer of the brief contains that module's goal, next step, decisions,
 constraints and open questions, plus breaking contracts from its dependencies.
 An unbound session sees project-level entries and the module map only. Bind a
 module, or pass `module: "*"` to `project_recall`, to search module-owned memory.
+
+**Subagents and teams.** Subagent/AgentTeams member sessions inherit the parent
+module binding (or the parent's persisted explicit binding when it is offline).
+They get a read-only `inherited` brief capped by `subagentBriefChars`, plus
+automatic recall in the inherited scope. Memory writes, handoffs, module
+mutation/open and non-dry-run export are rejected in those sessions; reads,
+recall and export dry runs still work. Side conversations and rewind children
+keep the previous no-injection behavior.
 
 ### 4.4 Contracts
 
@@ -575,6 +586,7 @@ Configuration lives on the `dsh-project` bundle row:
     autoRecall: true
     autoRecallMaxHits: 2
     autoRecallChars: 360
+    subagentBriefChars: 600
     readOnly: false
 ```
 
@@ -590,6 +602,7 @@ Configuration lives on the `dsh-project` bundle row:
 | `autoRecall` | true | Disable to rely on explicit `project_recall` only |
 | `autoRecallMaxHits` | 2 | Lower to 1 for very small-context sessions; raise to 3–5 for broad recall |
 | `autoRecallChars` | 360 | Character budget for the reminder body; keep below `maxBriefChars` |
+| `subagentBriefChars` | 600 | Smaller brief budget for inherited read-only subagent/team sessions (capped by `maxBriefChars`) |
 | `readOnly` | false | Set true for read/inject/recall only; blocks all tool, command and automatic memory writes (`project_export` dryRun still works) |
 
 ---
@@ -687,7 +700,7 @@ tuning `maxBriefChars`.
 
 | Symptom | Likely cause | Fix |
 |---|---|---|
-| No brief injected at all | No `.dsh/project`; no entries; subagent session (skipped by default); plugin disabled | Write one memory; check Settings → Plugins; observe in a root session |
+| No brief injected at all | No `.dsh/project`; no entries; side conversation/rewind child (skipped by design); plugin disabled | Write one memory; check Settings → Plugins; observe in a root, module or subagent session |
 | No brief on the very first request | A first step with no user message opens no step | Send a message first; the next step injects |
 | A memory is missing from the brief | `status` is not `active`; belongs to another module; truncated by budget | Check status/module; raise `maxBriefChars` temporarily |
 | Brief too long/short | Budget or truncation order | Tune `maxBriefChars`; keep goals/rules in `brief.notes.md` |

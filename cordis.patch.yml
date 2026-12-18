@@ -14,4 +14,5 @@
         autoRecall: true
         autoRecallMaxHits: 2
         autoRecallChars: 360
+        subagentBriefChars: 600
         readOnly: false

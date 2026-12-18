@@ -58,17 +58,29 @@ export async function createHarness(cwd, config = {}, options = {}) {
   const listeners = new Map()
   const routes = new Map()
   const logs = { info: [], warn: [] }
-  const messages = []
-  const session = {
-    id: options.sessionId ?? 'session-test',
-    cwd,
-    header: { cwd },
-    messages,
-    deriveMessages() {
-      return messages
-    },
+  const sessions = new Map()
+  const agents = new Map()
+
+  function addSession({ id, cwd: sessionCwd = cwd, header = {} } = {}) {
+    const messages = []
+    const session = {
+      id: id ?? `session-${sessions.size + 1}`,
+      cwd: sessionCwd,
+      header: { cwd: sessionCwd, ...header },
+      messages,
+      deriveMessages() {
+        return messages
+      },
+    }
+    const agent = { id: session.id, session }
+    sessions.set(session.id, session)
+    agents.set(session.id, agent)
+    return { session, agent }
   }
-  const agent = { id: session.id, session }
+
+  const primary = addSession({ id: options.sessionId ?? 'session-test', cwd, header: options.header })
+  const session = primary.session
+  const agent = primary.agent
   const resources = new Map()
   const services = new Map([
     [
@@ -128,12 +140,12 @@ export async function createHarness(cwd, config = {}, options = {}) {
     },
     sessions: {
       get(id) {
-        return id === session.id ? session : undefined
+        return sessions.get(id)
       },
     },
     agents: {
       get(id) {
-        return id === session.id ? agent : undefined
+        return agents.get(id)
       },
       async create() {
         throw new Error('agents.create is not configured in this test harness')
@@ -143,16 +155,16 @@ export async function createHarness(cwd, config = {}, options = {}) {
 
   plugin.apply(ctx, config)
 
-  async function executeTool(name, args) {
+  async function executeTool(name, args, targetAgent = agent) {
     const definition = tools.get(name)
     if (definition === undefined) throw new Error(`tool not registered: ${name}`)
-    return definition.execute(args, { agent, signal: new AbortController().signal })
+    return definition.execute(args, { agent: targetAgent, signal: new AbortController().signal })
   }
 
-  function executeCommand(name, rawInput = '') {
+  function executeCommand(name, rawInput = '', targetAgent = agent) {
     const definition = commands.get(name)
     if (definition === undefined) throw new Error(`command not registered: ${name}`)
-    return definition.handler({ agent, session, rawInput, signal: new AbortController().signal })
+    return definition.handler({ agent: targetAgent, session: targetAgent.session, rawInput, signal: new AbortController().signal })
   }
 
   function fire(event, ...args) {
@@ -202,6 +214,7 @@ export async function createHarness(cwd, config = {}, options = {}) {
     routes,
     session,
     agent,
+    addSession,
     executeTool,
     executeCommand,
     fire,

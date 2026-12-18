@@ -477,6 +477,38 @@ async function resolveBinding(ctx, session, project) {
   return { module: null, source: 'project', modules }
 }
 
+/**
+ * Subagent/team members inherit their parent's module binding. An explicit
+ * binding on the child wins; when the parent is not live, its persisted
+ * explicit binding is still honored. Nested subagents walk the lineage.
+ */
+async function resolveBindingWithInheritance(ctx, session, project) {
+  const modules = await modulesFor(project.dir)
+  if (modules.length === 0) return { module: null, source: 'none', modules }
+  const bindings = await readSessionBindings(project.dir)
+  const own = bindings[session.id]?.module
+  if (typeof own === 'string') {
+    const found = modules.find((module) => module.id === own)
+    if (found !== undefined) return { module: found, source: 'explicit', modules }
+  }
+
+  const parentId = session.header?.parentSession
+  if (typeof parentId === 'string' && parentId.length > 0) {
+    const parent = ctx.sessions.get(parentId)
+    if (parent !== undefined) {
+      const inherited = await resolveBindingWithInheritance(ctx, parent, project)
+      if (inherited.module !== null) return { module: inherited.module, source: 'inherited', modules }
+    } else {
+      const persistedParent = bindings[parentId]?.module
+      if (typeof persistedParent === 'string') {
+        const found = modules.find((module) => module.id === persistedParent)
+        if (found !== undefined) return { module: found, source: 'inherited', modules }
+      }
+    }
+  }
+  return resolveBinding(ctx, session, project)
+}
+
 function moduleMapLine(modules) {
   const parts = modules.map((module) => `${module.id}${module.status === 'active' ? '' : `(${module.status})`}`)
   return `模块地图：${parts.join(' / ')}`
@@ -1114,6 +1146,24 @@ function renderInjection(brief, alreadyInjected) {
   ].join('\n')
 }
 
+function renderInheritedInjection(brief, alreadyInjected) {
+  const form = alreadyInjected ? 'inherited-update' : 'inherited'
+  const head = alreadyInjected
+    ? '子会话只读项目简报已更新（通过父会话继承模块绑定；不要写入项目记忆，新事实请回报父会话）'
+    : '子会话只读项目简报（通过父会话继承模块绑定；不要写入项目记忆，新事实请回报父会话）'
+  // Digest the content, not the update label, so an unchanged brief is not
+  // re-injected as an "update" on every step.
+  const digest = digestOf(`inherited\0${brief.text}`)
+  const text = [
+    `<system-reminder data-dsh-project="${form}" data-digest="${digest}">`,
+    escapeFrame(head),
+    '',
+    escapeFrame(brief.text),
+    '</system-reminder>',
+  ].join('\n')
+  return { text, digest, form }
+}
+
 // ---------------------------------------------------------------------------
 // handoff: compaction continuity
 // ---------------------------------------------------------------------------
@@ -1390,7 +1440,7 @@ async function writeHandoff(projectDir, sessionId, moduleId, text) {
 }
 
 async function performHandoff(ctx, config, session, agent, options = {}) {
-  assertWritable(config, 'handoff writes')
+  assertWritable(config, 'handoff writes', session)
   const cwd = sessionCwd(ctx, session)
   if (cwd === null) throw new Error('cannot resolve the session working directory')
   const project = await projectFor(cwd)
@@ -1749,10 +1799,23 @@ function emptyToolResult(name) {
   return { hits: [], total: 0, hint: `${name} requires an owning agent session.` }
 }
 
+function isSubagentSession(session) {
+  const header = session?.header ?? {}
+  return (
+    header.origin === 'subagent' ||
+    (header.parentSession !== undefined && (header.delegationDepth ?? 0) > 0)
+  )
+}
+
 /** Single guard for every tool/command path that persists project memory. */
-function assertWritable(config, feature) {
+function assertWritable(config, feature, session) {
   if (config.readOnly) {
     throw new Error(`dsh-project is configured read-only; ${feature} is disabled`)
+  }
+  if (isSubagentSession(session)) {
+    throw new Error(
+      `dsh-project: subagent/team sessions inherit read-only project memory; ${feature} is disabled. Report new facts to the parent session instead.`,
+    )
   }
 }
 
@@ -1761,8 +1824,9 @@ function assertWritable(config, feature) {
 // ---------------------------------------------------------------------------
 
 export function apply(ctx, rawConfig) {
+  const maxBriefChars = clampInt(rawConfig?.maxBriefChars, 1200, 200, 4000)
   const config = {
-    maxBriefChars: clampInt(rawConfig?.maxBriefChars, 1200, 200, 4000),
+    maxBriefChars,
     maxRecallHits: clampInt(rawConfig?.maxRecallHits, 5, 1, 10),
     resumeBriefChars: clampInt(rawConfig?.resumeBriefChars, 300, 120, 800),
     autoHandoff: rawConfig?.autoHandoff !== false,
@@ -1772,6 +1836,7 @@ export function apply(ctx, rawConfig) {
     autoRecall: rawConfig?.autoRecall !== false,
     autoRecallMaxHits: clampInt(rawConfig?.autoRecallMaxHits, 2, 1, 5),
     autoRecallChars: clampInt(rawConfig?.autoRecallChars, 360, 160, 1200),
+    subagentBriefChars: Math.min(maxBriefChars, clampInt(rawConfig?.subagentBriefChars, 600, 120, 4000)),
     readOnly: rawConfig?.readOnly === true,
   }
 
@@ -1786,7 +1851,9 @@ export function apply(ctx, rawConfig) {
     const session = agent?.session
     if (session === undefined || session === null) return decision
     const header = session.header ?? {}
-    if (header.parentSession !== undefined || header.origin === 'subagent') return decision
+    const subagent = isSubagentSession(session)
+    // Side conversations and rewind children keep the v0.3 skip behavior.
+    if (header.parentSession !== undefined && !subagent) return decision
     // A first step with no entering message opens no step; injecting would fabricate one.
     if (payload.step === 1 && decision.messages.length === 0) return decision
 
@@ -1795,13 +1862,18 @@ export function apply(ctx, rawConfig) {
       if (cwd === null) return decision
       const project = await projectFor(cwd)
       if (!project.hasProject) return decision
-      const binding = await resolveBinding(ctx, session, project)
-      const brief = await buildBrief(project, config, binding)
+      const binding = subagent
+        ? await resolveBindingWithInheritance(ctx, session, project)
+        : await resolveBinding(ctx, session, project)
+      const briefConfig = subagent
+        ? { ...config, maxBriefChars: Math.min(config.maxBriefChars, config.subagentBriefChars) }
+        : config
+      const brief = await buildBrief(project, briefConfig, binding)
       if (brief === null) return decision
 
       const state = stateFor(session)
       let output = decision
-      if (state.pendingResume === true) {
+      if (state.pendingResume === true && !subagent) {
         const pendingHandoff = handoffJobs.get(session.id)
         if (pendingHandoff !== undefined) await pendingHandoff
         const handoff =
@@ -1821,13 +1893,19 @@ export function apply(ctx, rawConfig) {
         output = { ...decision, messages: enteredResume }
       } else {
         const visible = visibleBriefDigest(session)
-        if (visible === brief.digest) {
-          state.digest = brief.digest
+        const delivery = subagent
+          ? renderInheritedInjection(brief, state.injected)
+          : {
+              text: renderInjection(brief, state.injected),
+              digest: brief.digest,
+              form: state.injected ? 'brief-update' : 'brief',
+            }
+        if (visible === delivery.digest) {
+          state.digest = delivery.digest
           state.injected = true
-        } else if (!(state.digest === brief.digest && state.injected)) {
-          const form = state.injected ? 'brief-update' : 'brief'
-          const message = makeInjectedMessage(renderInjection(brief, state.injected), brief.digest, form)
-          state.digest = brief.digest
+        } else if (!(state.digest === delivery.digest && state.injected)) {
+          const message = makeInjectedMessage(delivery.text, delivery.digest, delivery.form)
+          state.digest = delivery.digest
           state.injected = true
 
           const claimed = payload.messages ?? []
@@ -2047,6 +2125,13 @@ export function apply(ctx, rawConfig) {
     try {
       if (event.type === 'compaction/end') {
         const state = stateFor(session)
+        if (isSubagentSession(session)) {
+          // Inherited briefs are read-only and have no session handoff file to restore.
+          state.digest = null
+          state.injected = false
+          state.pendingResume = false
+          return
+        }
         state.pendingResume = true
         state.turnsSinceHandoff = 0
         if (!config.readOnly) {
@@ -2054,7 +2139,14 @@ export function apply(ctx, rawConfig) {
         }
         return
       }
-      if (event.type !== 'turn/end' || config.autoHandoff !== true || config.readOnly) return
+      if (
+        event.type !== 'turn/end' ||
+        config.autoHandoff !== true ||
+        config.readOnly ||
+        isSubagentSession(session)
+      ) {
+        return
+      }
       const previousTurn = turnJobs.get(session.id) ?? Promise.resolve()
       const turnJob = previousTurn
         .catch(() => undefined)
@@ -2176,10 +2268,10 @@ export function apply(ctx, rawConfig) {
         ],
       },
       async execute(args, exec) {
-        assertWritable(config, 'project_remember')
         const agent = exec.agent
         const session = agent?.session
         if (session === undefined || session === null) throw new Error('project_remember requires an owning agent session')
+        assertWritable(config, 'project_remember', session)
         const cwd = sessionCwd(ctx, session)
         if (cwd === null) throw new Error('project_remember cannot resolve the session working directory')
         const type = ENTRY_TYPES.includes(args.type) ? args.type : 'note'
@@ -2439,10 +2531,10 @@ export function apply(ctx, rawConfig) {
         ],
       },
       async execute(args, exec) {
-        assertWritable(config, 'project_handoff')
         const agent = exec.agent
         const session = agent?.session
         if (session === undefined || session === null) throw new Error('project_handoff requires an owning agent session')
+        assertWritable(config, 'project_handoff', session)
         const pendingHandoff = handoffJobs.get(session.id)
         if (pendingHandoff !== undefined) await pendingHandoff
         const result = await performHandoff(ctx, config, session, agent, {
@@ -2675,7 +2767,7 @@ export function apply(ctx, rawConfig) {
           if (moduleId !== null && existing === undefined) {
             throw new Error(`unknown module "${id}"; known: ${binding.modules.map((module) => module.id).join(', ') || '(none)'}`)
           }
-          assertWritable(config, 'project_module bind')
+          assertWritable(config, 'project_module bind', session)
           const rebound = await withProjectWriteLock(project.dir, async () => {
             await writeSessionBinding(project.dir, session.id, moduleId)
             const resolved = await resolveBinding(ctx, session, target)
@@ -2699,7 +2791,7 @@ export function apply(ctx, rawConfig) {
           if (existing === undefined) {
             throw new Error(`unknown module "${id}"; known: ${binding.modules.map((module) => module.id).join(', ') || '(none)'}`)
           }
-          assertWritable(config, 'project_module open')
+          assertWritable(config, 'project_module open', session)
           const opened = await openModuleSession(ctx, { ...project, hasProject: true }, existing, {
             worktree: args.worktree === true,
             agent: exec.agent,
@@ -2729,7 +2821,7 @@ export function apply(ctx, rawConfig) {
           }
         }
 
-        assertWritable(config, 'project_module update')
+        assertWritable(config, 'project_module update', session)
         if (typeof args.path === 'string' && args.path.trim().length > 0) {
           const modulePath = resolve(project.root, args.path.trim())
           const relativePath = relative(project.root, modulePath)
@@ -2824,9 +2916,9 @@ export function apply(ctx, rawConfig) {
               ],
       },
       async execute(args, exec) {
-        if (args.dryRun !== true) assertWritable(config, 'project_export')
         const session = exec.agent?.session
         if (session === undefined || session === null) throw new Error('project_export requires an owning agent session')
+        if (args.dryRun !== true) assertWritable(config, 'project_export', session)
         const cwd = sessionCwd(ctx, session)
         if (cwd === null) throw new Error('project_export cannot resolve the session working directory')
         const project = await projectFor(cwd)
@@ -2873,7 +2965,7 @@ export function apply(ctx, rawConfig) {
       if (raw === 'export' || raw.startsWith('export ')) {
         const targetArg = raw.split(/\s+/)[1] ?? 'all'
         try {
-          assertWritable(config, 'project export')
+          assertWritable(config, 'project export', session)
           const written = await exportSkills(project, binding.modules, entries, { target: targetArg })
           return {
             kind: 'success',
@@ -2965,8 +3057,10 @@ export function apply(ctx, rawConfig) {
         if (arg === undefined || arg.length === 0) {
           return { kind: 'error', text: 'Usage: /module use <id> | /module use none' }
         }
-        if (config.readOnly) {
-          return { kind: 'error', text: 'dsh-project is configured read-only; /module use is disabled' }
+        try {
+          assertWritable(config, '/module use', session)
+        } catch (error) {
+          return { kind: 'error', text: error instanceof Error ? error.message : String(error) }
         }
         try {
           if (arg === 'none') {
@@ -3008,7 +3102,7 @@ export function apply(ctx, rawConfig) {
           }
         }
         try {
-          assertWritable(config, '/module open')
+          assertWritable(config, '/module open', session)
           const opened = await openModuleSession(ctx, project, found, {
             worktree: withWorktree,
             agent: invocation?.agent,

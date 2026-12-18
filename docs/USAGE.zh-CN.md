@@ -178,6 +178,7 @@ dsh plugin --profile web remove dsh-project-control
 - **注入方式**：`agent/pre-step` 中作为带 source 的 `user/message` 追加；**不改写 system prompt**，因此前缀 KV cache 保留。
 - **幂等**：每条注入带 digest；恢复的会话若历史里已有同 digest，不重复注入。
 - **可压缩**：简报会随历史被压缩吞掉，这是预期行为；真相始终在文件里，压缩后由 resume 简报接上。
+- **自动召回**：开启 `autoRecall` 时，用户消息关键词和 `scope`（当前模块/最近读写文件）匹配的活跃记忆会另外追加一条 `auto-recall` 提醒，最多 `autoRecallMaxHits` 条。
 
 ### 4.2 条目（entries）
 
@@ -208,6 +209,8 @@ frontmatter 字段：`id`、`type`、`title`、`status`、`tags`、`created`、`
 3. 项目级（未绑定 = 集成会话）。
 
 **模块层简报**只包含本模块的目标/下一步/决策/约束/未决，以及依赖模块的 breaking 契约。未绑定的会话只看到项目级条目和模块地图；要检索模块自己的记忆，请绑定模块，或给 `project_recall` 传 `module: "*"`。
+
+**子代理与团队。** `origin: "subagent"` 或委托深度大于 0 的子会话会继承父会话模块绑定（父会话不在线时读取它持久化的显式绑定）。它收到受 `subagentBriefChars` 限制的只读 `inherited` 简报，并在继承范围内启用自动召回。这些会话不能写记忆、写交接、修改/打开模块或执行非 dryRun 的导出；读取、检索与导出 dryRun 仍可用。侧对话和 rewind 子会话保持原来的不注入行为。
 
 ### 4.4 契约（contracts）
 
@@ -543,6 +546,7 @@ module: docs
     autoRecall: true
     autoRecallMaxHits: 2
     autoRecallChars: 360
+    subagentBriefChars: 600
     readOnly: false
 ```
 
@@ -558,6 +562,7 @@ module: docs
 | `autoRecall` | true | 关掉后只靠显式 `project_recall` |
 | `autoRecallMaxHits` | 2 | 上下文很小的会话可降到 1；需要更宽召回可升到 3–5 |
 | `autoRecallChars` | 360 | 自动召回正文的字符预算，建议不超过 `maxBriefChars` |
+| `subagentBriefChars` | 600 | 子代理/团队继承只读简报的字符预算（不超过 `maxBriefChars`） |
 | `readOnly` | false | 设为 true 后只注入/检索：所有工具、命令和自动写入都被禁止（`project_export` 的 dryRun 仍可用） |
 
 ---
@@ -643,7 +648,7 @@ module: docs
 
 | 现象 | 可能原因 | 处理 |
 |---|---|---|
-| 完全没看到简报注入 | 没有 `.dsh/project`；或没有条目；或子会话（默认跳过）；或插件未启用 | 先写一条记忆；检查 Settings→Plugins；根会话里观察 |
+| 完全没看到简报注入 | 没有 `.dsh/project`；或没有条目；或侧对话/rewind 子会话（按设计跳过）；或插件未启用 | 先写一条记忆；检查 Settings→Plugins；在根会话、模块会话或子代理会话里观察 |
 | 首次请求没有简报 | 首步没有用户消息（不会凭空开步） | 先发一条消息，下一步就会注入 |
 | 简报里没有某条记忆 | 条目 `status` 不是 `active`；属于其他模块；被优先级截断 | 检查 status/module；临时调大 `maxBriefChars` |
 | 简报太长/太短 | 预算或截断顺序 | 调 `maxBriefChars`；目标/铁律放 `brief.notes.md` |

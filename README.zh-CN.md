@@ -24,6 +24,7 @@
 - **分层简报注入**：项目层（目标、全局约束、模块地图）+ 模块层（模块目标、下一步、模块决策），预算按**字符数**计算（中文不会被低估）。每一步之前以带 source 的 `user/message` 注入；不改写 system prompt，前缀 KV cache 得以保留。
 - **持久化记忆库**：决策、约束、术语、未决问题、契约，一条一个 Markdown 文件。模型通过一个工具写入，按精确关键词检索——不做向量检索、不联网。
 - **自动召回**：每步执行前，按当前用户消息以及条目的 `scope`（绑定模块 id 或最近读写文件路径）匹配活跃记忆，并注入一小段独立预算的提醒。默认开启，可用 `autoRecall`、`autoRecallMaxHits`、`autoRecallChars` 调整或关闭。
+- **子代理/团队继承**：subagent 与 AgentTeams 成员会继承父会话的模块绑定（父会话不在线时也读取其持久化的显式绑定），获得较小预算的只读简报，并可只读检索记忆；所有记忆写入和模块修改都会被拒绝，发现的新事实正常回报父会话/团队。
 - **压缩交接**：`compaction/end` 时写会话级交接快照，下一次请求注入 resume 简报；绑定模块的会话还会镜像到模块级文件，供同模块的新会话续作。摘要可能遗忘，文件不会。
 - **模块化**：模块卡、按工作目录自动绑定会话、模块级检索，一条命令打开隔离的模块会话。
 - **契约**：`proposed` / `active` / `breaking` 三种状态；依赖模块的破坏性契约会出现在简报和交接里。
@@ -76,6 +77,8 @@ dsh plugin --profile web add /绝对路径/dsh-project
 
 **自动召回。** `autoRecall: true` 时，每步还会用最新用户消息中的关键词，以及当前绑定模块、最近文件活动、工作目录对应的 `scope` 路径给活跃条目评分。只把少量高置信命中作为独立的 sourced `auto-recall` 消息追加；非活跃条目和无关模块不会进入，已可见的同一批自动召回不会重复注入。
 
+**子代理继承。** header 带 `origin: "subagent"`（或委托深度大于 0）的会话会解析父会话的模块绑定；父会话已不在线时，回退读取 `sessions.json` 里父会话的显式绑定。它收到受 `subagentBriefChars` 限制的只读 `inherited` 简报，并在继承的模块范围内启用自动召回。`project_remember`、交接、模块修改/打开会话、技能导出写入都会被拒绝；读取、检索与 `project_export` dryRun 仍可用。侧对话和 rewind 子会话保持原来的不注入行为。
+
 **模块与绑定。** 会话按以下优先级绑定模块：显式覆盖（`/module use <id>`，写入 `sessions.json`）→ 会话 cwd 所在的最长模块路径 → 项目级（集成会话）。未绑定的会话看到项目层、模块地图和全部破坏性契约，但不会混入各模块自己的决策/约束；需要时绑定模块或给检索传 `module: "*"`。
 
 **压缩交接。** `compaction/end` 时写 `handoff/sessions/<session>.md`（目标、模块、下一步、契约、未决问题、最近决策、活跃文件、最近指令），并标记下一次请求注入 resume 简报；绑定模块的会话还会镜像到 `handoff/modules/<module>.md`。周期性交接每 `handoffEveryTurns` 轮刷新一次，计数按会话持久化，插件重启后继续累计。旧版 `handoff/latest.md` 只会被同一会话读取，不再写入，也不会被其他会话认领。
@@ -123,6 +126,7 @@ dsh plugin --profile web add /绝对路径/dsh-project
 | `autoRecall` | `true` | 按当前消息/文件范围自动注入相关记忆 |
 | `autoRecallMaxHits` | `2` | 每次自动召回最多条目数（1–5） |
 | `autoRecallChars` | `360` | 自动召回正文的字符预算 |
+| `subagentBriefChars` | `600` | 只读继承简报的字符预算（不超过 `maxBriefChars`） |
 | `readOnly` | `false` | 只注入/检索，禁止所有工具、命令和自动写入 |
 
 ## 文档

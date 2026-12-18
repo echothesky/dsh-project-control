@@ -48,6 +48,11 @@ brief. No embeddings, no vector database, no network calls.
   are surfaced in a small, separately budgeted reminder. This is on by default
   and can be tuned or disabled with `autoRecall`, `autoRecallMaxHits` and
   `autoRecallChars`.
+- **Subagent and team inheritance**: subagent/AgentTeams member sessions inherit
+  the parent's module binding (including persisted bindings when the parent is
+  offline), receive a smaller read-only brief, and can recall/scope-search
+  memory. All memory mutations are rejected in those sessions; findings go back
+  through the normal parent/team report.
 - **Compaction handoff**: on `compaction/end` a session-scoped resume snapshot is
   written and a short resume brief is injected on the next request. Module-bound
   sessions also mirror the snapshot to their module so a teammate can pick it up.
@@ -120,6 +125,15 @@ few confident hits are appended as a separate sourced `auto-recall` message;
 rejected/superseded entries and unrelated modules are ignored. Repeated steps
 with the same visible recall do not inject it again.
 
+**Subagent inheritance.** A session whose header has `origin: "subagent"` (or
+positive delegation depth) resolves the parent's module binding, falling back to
+the parent's persisted explicit binding when the parent is no longer live. It
+gets a read-only `inherited` brief capped by `subagentBriefChars`, plus automatic
+recall in that inherited scope. `project_remember`, handoff, module mutation/open
+and skill export writes are rejected for these sessions; reads, recall and
+`project_export` dry runs remain available. Side conversations and rewind
+children keep the previous no-injection behavior.
+
 **Modules and binding.** A session binds to a module by, in order: an explicit
 override (`/module use <id>`, stored in `sessions.json`), the longest module
 `path` containing the session cwd, then project level (the "integration
@@ -186,6 +200,7 @@ review, diff, version and hand-edit:
 | `autoRecall` | `true` | Inject scoped automatic memory reminders |
 | `autoRecallMaxHits` | `2` | Maximum entries per automatic reminder (1–5) |
 | `autoRecallChars` | `360` | Character budget for the automatic reminder body |
+| `subagentBriefChars` | `600` | Brief budget for read-only inherited subagent/team sessions (capped by `maxBriefChars`) |
 | `readOnly` | `false` | Read/inject/recall only: block every tool, command and automatic memory write |
 
 ## Documentation

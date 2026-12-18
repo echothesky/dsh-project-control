@@ -22,6 +22,10 @@ All notable changes to this project are documented here.
   `autoRecallMaxHits` concise entries in a separate budgeted
   `auto-recall` reminder. Rejected/superseded entries and unrelated modules are
   excluded, and identical visible recalls are not injected again.
+- Subagent/AgentTeams member sessions inherit the parent's module binding, get
+  a read-only inherited brief capped by `subagentBriefChars`, and receive
+  automatic recall in that inherited scope. Their tool/command/handoff writes
+  are rejected, while reads, recall and export dry runs remain available.
 
 ## [0.3.0] - 2026-12-17
 
