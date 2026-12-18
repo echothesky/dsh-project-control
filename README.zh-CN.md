@@ -23,13 +23,15 @@
 
 - **分层简报注入**：项目层（目标、全局约束、模块地图）+ 模块层（模块目标、下一步、模块决策），预算按**字符数**计算（中文不会被低估）。每一步之前以带 source 的 `user/message` 注入；不改写 system prompt，前缀 KV cache 得以保留。
 - **持久化记忆库**：决策、约束、术语、未决问题、契约，一条一个 Markdown 文件。模型通过一个工具写入，按精确关键词检索——不做向量检索、不联网。
-- **自动召回**：每步执行前，按当前用户消息以及条目的 `scope`（绑定模块 id 或最近读写文件路径）匹配活跃记忆，并注入一小段独立预算的提醒。默认开启，可用 `autoRecall`、`autoRecallMaxHits`、`autoRecallChars` 调整或关闭。
+- **本地 BM25F 检索索引**：标题、标签、模块、正文字段加权；中文 unigram/bigram、ASCII 词元；按文件 mtime+size 增量更新。索引是派生缓存 `.dsh/project/cache/search-index-v1.json`，可随时删除重建/损坏自动重建，`searchIndex: false` 或索引不可用时回退原始 Markdown 扫描；整词门控保留原有短语命中语义。
+- **自动召回**：每步执行前，按当前用户消息以及条目的 `scope`（模块 id、路径前缀、路径 glob 或 `tag:<模块标签>`）匹配活跃记忆，并注入一小段独立预算的提醒。默认开启，可用 `autoRecall`、`autoRecallMaxHits`、`autoRecallChars`、`autoRecallMinScore` 调整或关闭；`autoRecallLog` 可输出命中条目/score 来源，可选统计记录检查、注入、零命中、去重跳过、压缩后恢复及逐条 score 来源。
 - **子代理/团队继承**：subagent 与 AgentTeams 成员会继承父会话的模块绑定（父会话不在线时也读取其持久化的显式绑定），获得较小预算的只读简报，并可只读检索记忆；所有记忆写入和模块修改都会被拒绝，发现的新事实正常回报父会话/团队。
 - **压缩交接**：`compaction/end` 时写会话级交接快照，下一次请求注入 resume 简报；绑定模块的会话还会镜像到模块级文件，供同模块的新会话续作。摘要可能遗忘，文件不会。
 - **模块化**：模块卡、按工作目录自动绑定会话、模块级检索，一条命令打开隔离的模块会话。
-- **契约**：`proposed` / `active` / `breaking` 三种状态；依赖模块的破坏性契约会出现在简报和交接里。
+- **契约**：`proposed` / `active` / `breaking` 三种状态；依赖模块的破坏性契约会出现在简报和交接里。契约可带结构化字段 `key` / `version` / `breaking` 摘要 / `migration` 迁移步骤，同时保留自由正文；`project-contracts` 技能按模块依赖拓扑稳定输出。模块 `deps` 必须指向已有模块，自依赖与环依赖会被拒绝并给出完整路径。
+- **记忆生命周期与治理**：条目可带 `reviewAfter`、`expiresAt`、`confidence`。过期条目默认不进入简报、普通召回与自动召回，但文件保留在磁盘并可用显式 `status` 检索/审计。`project_audit` / `/project doctor` 只读报告过期、待复查、陈旧、重复/近重复正文、断裂的 supersedes 链接、空正文、孤立/未知模块及非法依赖图；可选 `project_review` / `/project prune` 按明确规则归档并保留完整备份与 manifest，可回滚，归档/恢复默认关闭（需 `reviewEnabled: true`）。
 - **按需技能**：把记忆库导出为 `.dsh/skills/*/SKILL.md`，常驻只有名称与描述，正文通过 `skill` 工具按需加载；写入后自动去抖重导出。
-- **Web 看板**：会话内「项目记忆」标签页，支持条目列表、搜索过滤、正文展开和当前会话/模块的交接。
+- **Web 看板**：会话内「项目记忆」标签页，支持条目列表、搜索过滤、正文展开、生命周期/访问统计元数据与当前会话/模块交接；新增自动召回统计面板，以及 SVG 模块依赖图（破坏性契约提供方标红、受影响的依赖链高亮，环依赖/悬空依赖显示为明确错误）。
 
 ## 安装
 
@@ -65,6 +67,10 @@ dsh plugin --profile web add /绝对路径/dsh-project
 ```text
 /project                       查看记忆库状态与当前模块绑定
 /project export all            重新生成 .dsh/skills
+/project doctor                只读审计（也可 /project audit）
+/project prune                 预览可归档条目（不写文件）
+/project prune --apply         归档并保留备份（需 reviewEnabled: true）
+/project restore <backupId>    回滚一次归档备份
 /handoff <下一步>               写交接快照
 /module list                   列出模块与绑定
 /module use docs               把当前会话绑定到某个模块
@@ -75,11 +81,13 @@ dsh plugin --profile web add /绝对路径/dsh-project
 
 **简报注入。** 每一步之前，插件生成简报并通过 `agent/pre-step` 追加为带 source 的 `user/message`（`source.kind = "dsh-project"`）。每次注入携带 digest；恢复的会话如果已经能看到相同 digest，就不会重复注入。注入失败时降级为不注入。
 
-**自动召回。** `autoRecall: true` 时，每步还会用最新用户消息中的关键词，以及当前绑定模块、最近文件活动、工作目录对应的 `scope` 路径给活跃条目评分。只把少量高置信命中作为独立的 sourced `auto-recall` 消息追加；非活跃条目和无关模块不会进入，已可见的同一批自动召回不会重复注入。
+**自动召回。** `autoRecall: true` 时，每步还会用最新用户消息中的关键词，以及当前绑定模块、最近文件活动、工作目录对应的 `scope` 上下文给活跃条目评分；`scope` 额外支持 glob 与 `tag:<模块标签>`。只有达到 `autoRecallMinScore`（默认 4）的命中才作为独立的 sourced `auto-recall` 消息追加；非活跃、已过期条目和无关模块不会进入，已可见的同一批自动召回不会重复注入。`autoRecallStats` 默认开启，派生统计写入 `cache/auto-recall-stats.json`，在 `/project` 与 Web 面板显示；`autoRecallLog: true` 额外记录命中 id 与 score 来源。`usage.json` 单独保存 `accessCount` / `lastUsedAt`，召回不会改写条目正文或 frontmatter。
 
 **子代理继承。** header 带 `origin: "subagent"`（或委托深度大于 0）的会话会解析父会话的模块绑定；父会话已不在线时，回退读取 `sessions.json` 里父会话的显式绑定。它收到受 `subagentBriefChars` 限制的只读 `inherited` 简报，并在继承的模块范围内启用自动召回。`project_remember`、交接、模块修改/打开会话、技能导出写入都会被拒绝；读取、检索与 `project_export` dryRun 仍可用。侧对话和 rewind 子会话保持原来的不注入行为。
 
 **模块与绑定。** 会话按以下优先级绑定模块：显式覆盖（`/module use <id>`，写入 `sessions.json`）→ 会话 cwd 所在的最长模块路径 → 项目级（集成会话）。未绑定的会话看到项目层、模块地图和全部破坏性契约，但不会混入各模块自己的决策/约束；需要时绑定模块或给检索传 `module: "*"`。
+
+**生命周期与归档。** 普通 `project_recall` 和自动召回默认隐藏 `expiresAt` 已到期的条目；显式传 `status` 时仍可查看历史。`reviewAfter` 只标记需要复查，不使条目过期。`project_audit` 只报告不改文件；`project_review` / `/project prune --apply` 把选中文件移动到 `reviews/<backupId>/entries/...` 并写 `manifest.json`，恢复时校验冲突后写回原条目目录。`reviewEnabled` 默认 `false`，归档/恢复 fail-closed；预览/报告在只读与子代理会话中仍可用。
 
 **压缩交接。** `compaction/end` 时写 `handoff/sessions/<session>.md`（目标、模块、下一步、契约、未决问题、最近决策、活跃文件、最近指令），并标记下一次请求注入 resume 简报；绑定模块的会话还会镜像到 `handoff/modules/<module>.md`。周期性交接每 `handoffEveryTurns` 轮刷新一次，计数按会话持久化，插件重启后继续累计。旧版 `handoff/latest.md` 只会被同一会话读取，不再写入，也不会被其他会话认领。
 
@@ -101,6 +109,11 @@ dsh plugin --profile web add /绝对路径/dsh-project
 │   ├── sessions/<id>.md    # 会话级交接（权威来源）
 │   ├── sessions/<id>.turns.json  # 周期性交接的持久化轮次计数
 │   └── modules/<id>.md     # 模块最新交接镜像
+├── cache/
+│   ├── search-index-v1.json     # BM25F 派生索引（可随时删除重建）
+│   └── auto-recall-stats.json   # 自动召回观测统计（派生）
+├── usage.json               # accessCount / lastUsedAt 旁路统计（派生）
+├── reviews/<backupId>/      # 可选归档备份与 manifest（用于回滚）
 ├── catalog.json            # 派生索引，可删可重建
 └── brief.md                # 当前简报的人类可读镜像
 
@@ -126,7 +139,16 @@ dsh plugin --profile web add /绝对路径/dsh-project
 | `autoRecall` | `true` | 按当前消息/文件范围自动注入相关记忆 |
 | `autoRecallMaxHits` | `2` | 每次自动召回最多条目数（1–5） |
 | `autoRecallChars` | `360` | 自动召回正文的字符预算 |
+| `autoRecallMinScore` | `4` | 自动召回最低分数（1–50；标题命中 6、标签 4、正文 2 / 每 token，scope 加 8） |
+| `autoRecallLog` | `false` | 输出包含命中 id 与 score 来源字段的 info 日志 |
+| `autoRecallStats` | `true` | 在 `cache/` 持久化自动召回派生统计 |
 | `subagentBriefChars` | `600` | 只读继承简报的字符预算（不超过 `maxBriefChars`） |
+| `searchIndex` | `true` | 使用本地 BM25F 缓存；`false` 强制回退 Markdown 扫描 |
+| `usageTracking` | `true` | 为可写会话维护 `usage.json` 访问统计旁路文件 |
+| `reviewEnabled` | `false` | 允许 `project_review` 归档/恢复与 `/project prune --apply` |
+| `reviewConfidenceThreshold` | `0.4` | 低置信度规则阈值（0–1），低于它的活跃条目可归档 |
+| `auditStaleDays` | `180` | `stale-active` 审计的天数阈值 |
+| `auditNoteAgeDays` | `30` | `unarchived-note` 审计与 `stale-note` 归档规则的天数阈值 |
 | `readOnly` | `false` | 只注入/检索，禁止所有工具、命令和自动写入 |
 
 ## 文档
@@ -159,7 +181,9 @@ npm pack --dry-run
 
 ## 已知限制
 
-- 契约是自由文本，破坏性影响的传播依赖模块 `deps` 声明，而非 import 图。
+- 契约正文仍是自由文本，破坏性影响传播依赖模块 `deps` 声明而非 import 图；结构化字段是可选元数据，旧条目无需迁移。
+- BM25F 缓存是进程内派生状态；直接编辑 Markdown 会由下次召回按 mtime/size 对账发现。多进程同时写仍只靠现有单进程写队列，不含跨进程锁。
+- 归档默认关闭（`reviewEnabled: false`）且永不自动执行；审计报告只作提示，不会删除记忆。
 - worktree 清理是手动的；组合中没有 `worktrees` 服务时走 Git CLI 回退。
 - 文件读写使用 Node `fs/promises` 直接操作项目目录，未经过 `ctx.fs` 沙箱策略。
 - 直接编辑 `.dsh/project/` 下的文件不会触发自动导出。

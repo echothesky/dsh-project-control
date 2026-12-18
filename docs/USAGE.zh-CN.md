@@ -193,7 +193,7 @@ dsh plugin --profile web remove dsh-project-control
 | `contract` | 模块对外接口与变更 | `proposed` / `active` / `breaking` |
 | `note` | 过程记录、验证结果、临时上下文 | `active` |
 
-frontmatter 字段：`id`、`type`、`title`、`status`、`tags`、`created`、`updated`、`supersedes`、`superseded_by`、`scope`、`module`。
+frontmatter 字段：`id`、`type`、`title`、`status`、`tags`、`created`、`updated`、`supersedes`、`superseded_by`、`scope`、`module`，以及可选的 `reviewAfter`、`expiresAt`、`confidence` 和仅契约使用的 `key`、`version`、`breaking`、`migration`。缺少新字段的旧条目无需迁移。
 
 ### 4.3 模块（modules）
 
@@ -201,6 +201,8 @@ frontmatter 字段：`id`、`type`、`title`、`status`、`tags`、`created`、`
 
 - `path`：该模块占用的项目内目录，用于按 cwd 绑定；
 - `owner`、`status`、`deps`、`goal`、`contract`（文本）、`nextStep`。
+
+`project_module update` 会校验 `deps`：依赖必须指向已存在模块，自依赖会被拒绝，环依赖会在写盘前报出完整有向路径（例如 `module dependency cycle: beta → gamma → beta`）。
 
 **会话绑定优先级**：
 
@@ -219,6 +221,17 @@ frontmatter 字段：`id`、`type`、`title`、`status`、`tags`、`created`、`
 - `proposed`：提案中；
 - `active`：当前生效；
 - `breaking`：破坏性变更（不兼容）。
+
+契约可在保留自由 Markdown 正文的同时携带结构化元数据：
+
+| 字段 | 含义 |
+|---|---|
+| `key` | 稳定接口键，例如 `billing-api` |
+| `version` | 可选版本标签，例如 `2.0.0` |
+| `breaking` | 破坏性变更摘要 |
+| `migration` | 迁移步骤 |
+
+`project-contracts` 按模块依赖拓扑顺序输出（被依赖模块在前，项目级最前），同组按 key/id 排序，因此只更新时间戳或仅重写模块卡不会打乱技能内容。
 
 `breaking` 契约会出现在**本模块**和**所有 `deps` 声明了它的模块**的简报里，形如：
 
@@ -246,8 +259,8 @@ frontmatter 字段：`id`、`type`、`title`、`status`、`tags`、`created`、`
 `project_export` 在 `<项目根>/.dsh/skills/` 生成：
 
 ```
-module-<id>/SKILL.md        每个模块一份：目标、契约、下一步、近期决策/约束/未决
-project-contracts/SKILL.md  全部契约与状态
+module-<id>/SKILL.md        每个模块一份：目标、结构化契约、下一步、近期决策/约束/未决
+project-contracts/SKILL.md  按模块依赖顺序稳定输出的结构化契约总览
 project-memory/SKILL.md     工具/命令/目录使用说明
 ```
 
@@ -266,6 +279,10 @@ project-memory/SKILL.md     工具/命令/目录使用说明
 | `.dsh/project/handoff/modules/<module>.md` | 模块最新交接镜像 |
 | `.dsh/project/catalog.json` | 派生索引，可删可重建 |
 | `.dsh/project/brief.md` | 当前简报的人类可读镜像 |
+| `.dsh/project/cache/search-index-v1.json` | 派生 BM25F 索引，删除即重建 |
+| `.dsh/project/cache/auto-recall-stats.json` | 自动召回观测统计（派生） |
+| `.dsh/project/usage.json` | `accessCount` / `lastUsedAt` 旁路统计，不改写条目 |
+| `.dsh/project/reviews/<backupId>/` | 可选归档备份与恢复 manifest |
 | `.dsh/skills/` | 导出的技能 |
 
 项目根 = 最近的、包含 `.git` 或已存在 `.dsh/project` 的祖先目录；都没有时用会话 cwd。
@@ -288,8 +305,12 @@ project-memory/SKILL.md     工具/命令/目录使用说明
 | `tags` | string[] | | ≤8 个检索标签 |
 | `status` | enum | | `active`（默认）/`rejected`/`proposed`/`breaking` |
 | `supersedes` | string[] | | 被本条目取代的 id，旧条目自动标记 `superseded` |
-| `scope` | string[] | | 路径前缀或模块 id；命中最近读写文件或绑定模块时提升召回排序，并触发自动召回 |
+| `scope` | string[] | | 路径前缀、路径 glob（`*`、`?`、`**`）、模块 id 或 `tag:<模块标签>`；命中最近读写文件或绑定模块时提升召回排序，并触发自动召回 |
 | `module` | string | | 所属模块 id；默认会话绑定模块，`"none"` 表示项目级 |
+| `reviewAfter` | ISO 字符串 | | 应复查时间；到期只进入审计报告，不会让条目过期 |
+| `expiresAt` | ISO 字符串 | | 到期后退出简报、普通召回与自动召回；显式 `status` 仍可检索 |
+| `confidence` | number | | 可选 0–1 置信度；低置信度活跃条目可被 review/prune 规则选中 |
+| `key`、`version`、`breaking`、`migration` | string | | 仅 `type: "contract"` 可用的结构化接口元数据；其他类型传非空值会报错 |
 
 返回：`{ id, path, type, entries, briefChars, module }`。
 
@@ -311,10 +332,10 @@ project-memory/SKILL.md     工具/命令/目录使用说明
 
 | 参数 | 类型 | 说明 |
 |---|---|---|
-| `query` | string | 关键词；中文子串直接匹配，无需分词 |
+| `query` | string | 关键词；由本地 BM25F 排序（中文字/二元组索引、ASCII 词元、字段权重），整词门控保持原有短语精度 |
 | `type` | enum | 限定类型 |
 | `tags` | string[] | 任一标签命中 |
-| `status` | enum | 默认只查 `active`；可传 `rejected`、`superseded` 或 `any` |
+| `status` | enum | 默认只查 `active`；可传 `rejected`、`superseded` 或 `any`；未显式传 `status` 时隐藏过期活跃条目，显式传 `status` 时包含它们 |
 | `limit` | number | 1–10，默认 5 |
 | `includeBody` | boolean | 返回单条 ≤800 字正文 |
 | `module` | string | 模块 id / `"*"` 跨模块 / `"none"` 仅项目级；默认当前绑定模块 |
@@ -322,6 +343,8 @@ project-memory/SKILL.md     工具/命令/目录使用说明
 返回：`{ hits: [{id,type,title,status,tags,summary,path,module,updated}], total, hint }`。
 
 > 检索只返回摘要和路径，不返回全文——模型需要细节时会 `read` 对应文件。
+
+本地索引是派生缓存：按 mtime+size 对账增量更新，缓存缺失/损坏会自动从 Markdown 重建；`searchIndex: false` 或索引不可用时自动回退原始扫描实现。可写会话会在 `usage.json` 旁路文件更新 `accessCount` / `lastUsedAt`，只读与子代理会话不会写缓存、访问统计或自动召回统计。过期条目留在磁盘供历史检索与审计，但默认不进入简报、普通召回和自动召回。
 
 ### 5.3 `project_handoff`
 
@@ -347,7 +370,7 @@ project-memory/SKILL.md     工具/命令/目录使用说明
 | `bind` | `id` 或 `"none"` | 显式绑定/解绑当前会话 |
 | `open` | `id`、`worktree?` | 新建模块会话（可选 Git worktree 隔离） |
 
-`update` 可写字段：`title`、`path`、`owner`、`status`（planned/active/paused/done）、`deps`、`goal`、`contract`、`nextStep`、`tags`。
+`update` 可写字段：`title`、`path`、`owner`、`status`（planned/active/paused/done）、`deps`、`goal`、`contract`、`nextStep`、`tags`。`deps` 必须指向已有模块；自依赖与环依赖会带完整路径报错且不改写模块卡；`list` 会附带手工编辑造成的依赖错误。
 
 示例：
 
@@ -369,6 +392,27 @@ project-memory/SKILL.md     工具/命令/目录使用说明
 
 返回：`{ written: [{name,path}], hint }`。
 
+### 5.6 `project_audit`
+
+只读健康报告，不写盘、不删除。可选 `maxIssues`（1–500，默认 100）只限制渲染条数。返回 `{ok, checkedAt, entries, modules, summary:{total,errors,warnings,infos}, issues:[{code,severity,message,entryId,module,path}]}`。
+
+覆盖代码：
+
+- 生命周期：`expired-active`、`review-due`、`stale-active`、`unarchived-note`、`invalid-date`、`invalid-confidence`、`empty-body`；
+- 重复：`duplicate-id`、`duplicate-title`、`duplicate-body`、`near-duplicate`（字符三元组 Jaccard ≥ 0.82）；
+- 链接/模块：`broken-supersedes`、`broken-superseded-by`、`superseded-without-link`、`unknown-module`、`orphan-module`；
+- 依赖：`unknown-dependency`、`self-dependency`、`dependency-cycle`。
+
+### 5.7 `project_review`
+
+| 参数 | 说明 |
+|---|---|
+| `action` | `report`（默认，只读预览）/ `apply` / `restore` |
+| `rules` | report/apply 的规则：`expired`、`low-confidence`、`stale-note`；默认 `expired` + `low-confidence` |
+| `backupId` | restore 必填，来自 apply 的返回值 |
+
+预览始终可用，列出候选 id 与命中规则。`apply` / `restore` 需要 `reviewEnabled: true` 且为可写会话，只读/子代理会被拒绝。`apply` 先把选中文件完整复制到 `.dsh/project/reviews/<backupId>/entries/...` 并写 `manifest.json`，再从权威 `entries/` 移除；`restore` 遇到同名但内容不同的文件会拒绝，成功后写回原条目并保留备份/manifest 供审计。
+
 ---
 
 ## 6. 命令参考
@@ -377,6 +421,10 @@ project-memory/SKILL.md     工具/命令/目录使用说明
 |---|---|
 | `/project` | 查看状态：条目计数、模块绑定、简报字数、最近条目 |
 | `/project export [all\|modules\|contracts\|project]` | 重新导出技能 |
+| `/project doctor` 或 `/project audit` | 只读审计报告；只读/子代理会话也可用 |
+| `/project prune [规则]` | 预览可归档条目，不写盘 |
+| `/project prune --apply [规则]` | 按规则归档并保留备份；需要 `reviewEnabled: true` |
+| `/project restore <backupId>` | 恢复一批归档；需要 `reviewEnabled: true` |
 | `/handoff [下一步说明]` | 写交接快照 |
 | `/module` 或 `/module list` | 列出模块与当前绑定 |
 | `/module use <id>` | 把当前会话绑定到模块 |
@@ -396,10 +444,12 @@ project-memory/SKILL.md     工具/命令/目录使用说明
 
 - **统计条**：条目数、模块数、简报字数、当前绑定（模块 + 来源）；
 - **最近交接卡**：生成时间、reason、下一步、活跃文件；
-- **搜索框**：匹配 id/标题/摘要/标签；
+- **模块依赖图**：按模块 `deps` 绘制 SVG 节点/箭头；breaking 契约提供方红色、位于破坏性依赖链上的模块高亮，并列出受影响的链路与契约；环依赖、自依赖、悬空依赖显示在红色错误框；
+- **自动召回面板**：显示开关、max hits/chars/min score/log 标记，以及检查、含关键词、注入提醒、条目数、零命中、去重跳过、压缩后恢复统计；列出最近注入条目 id、score 与来源字段名（不展示原始提示词）；
+- **搜索框**：匹配 id/标题/摘要/标签/模块/key/scope；
 - **类型筛选**：全部、决策、约束、术语、问题、契约、笔记；
 - **模块筛选**：全部模块 / 单个模块；
-- **条目行**：类型徽章、状态徽章、模块徽章、id、更新时间、标签、摘要；点击展开完整正文；
+- **条目行**：类型/状态/模块徽章、id、更新时间、标签、`scope`、置信度、复查/过期时间（到期/已过期高亮）、召回次数与最近使用时间、摘要；点击展开结构化契约字段与完整正文；
 - **刷新按钮**：重新拉取。
 
 面板是**只读**的：写入仍通过工具或命令。数据来自 Host 的 `/dsh-project/api/*`。
@@ -437,6 +487,13 @@ supersedes: []
 superseded_by: null
 scope: []
 module: host-core
+key: null
+version: null
+breaking: null
+migration: null
+reviewAfter: null
+expiresAt: null
+confidence: null
 ---
 
 ## 决策
@@ -490,6 +547,13 @@ title: 模块卡格式与固定小节契约
 status: active
 tags: [contract, modules]
 module: docs
+key: docs-card-format
+version: 1.0.0
+breaking: null
+migration: null
+reviewAfter: null
+expiresAt: null
+confidence: 0.9
 ---
 
 ## 接口
@@ -500,7 +564,7 @@ module: docs
 字段名与顺序保持稳定；新增字段必须向后兼容。
 ```
 
-破坏性变更把 `status` 改成 `breaking`，并在正文写清迁移方式。
+破坏性变更把 `status` 改成 `breaking`，填写结构化 `breaking` 摘要与 `migration` 迁移步骤（会进入 `project-contracts` 技能），同时保留自由正文描述接口语义。旧条目无需补字段。
 
 ### 8.5 sessions.json
 
@@ -523,7 +587,8 @@ module: docs
 
 - `.dsh/project/` 建议提交：团队共享记忆、可 review、可回溯；
 - `.dsh/skills/` 是派生产物，提交或 gitignore 都可以（建议提交，便于 code review 看到技能内容）；
-- `catalog.json` 可提交也可忽略（可重建）；
+- `catalog.json`、`cache/`、`usage.json` 是派生状态，可提交也可忽略（可重建）；
+- `reviews/<backupId>/` 是归档备份与 manifest，回滚前请保留本地；
 - 不要把敏感信息写进记忆库——它会进 Git。
 
 ---
@@ -546,7 +611,16 @@ module: docs
     autoRecall: true
     autoRecallMaxHits: 2
     autoRecallChars: 360
+    autoRecallMinScore: 4
+    autoRecallLog: false
+    autoRecallStats: true
     subagentBriefChars: 600
+    searchIndex: true
+    usageTracking: true
+    reviewEnabled: false
+    reviewConfidenceThreshold: 0.4
+    auditStaleDays: 180
+    auditNoteAgeDays: 30
     readOnly: false
 ```
 
@@ -562,7 +636,16 @@ module: docs
 | `autoRecall` | true | 关掉后只靠显式 `project_recall` |
 | `autoRecallMaxHits` | 2 | 上下文很小的会话可降到 1；需要更宽召回可升到 3–5 |
 | `autoRecallChars` | 360 | 自动召回正文的字符预算，建议不超过 `maxBriefChars` |
+| `autoRecallMinScore` | 4 | 想压掉仅正文命中噪声可升到 6–8；过稀才降到 2–3；scope 命中加 8 |
+| `autoRecallLog` | false | 开启后每次检查输出 info 日志：tokens 数、命中 id、score 来源字段 |
+| `autoRecallStats` | true | 将派生统计写入 `cache/auto-recall-stats.json`；设 false 关闭写入 |
 | `subagentBriefChars` | 600 | 子代理/团队继承只读简报的字符预算（不超过 `maxBriefChars`） |
+| `searchIndex` | true | 本地 BM25F 索引；设 false 可强制回退 Markdown 扫描用于排障 |
+| `usageTracking` | true | 维护 `usage.json` 的 `accessCount` / `lastUsedAt`，不会改写条目内容 |
+| `reviewEnabled` | false | 必须为 true 才允许 `project_review` 归档/恢复和 `/project prune --apply`；预览不受影响 |
+| `reviewConfidenceThreshold` | 0.4 | 活跃条目置信度低于该值时成为 `low-confidence` 归档候选 |
+| `auditStaleDays` | 180 | `stale-active` 审计天数阈值 |
+| `auditNoteAgeDays` | 30 | 活跃笔记 `unarchived-note` 审计及 `stale-note` 归档规则天数阈值 |
 | `readOnly` | false | 设为 true 后只注入/检索：所有工具、命令和自动写入都被禁止（`project_export` 的 dryRun 仍可用） |
 
 ---
@@ -661,6 +744,10 @@ module: docs
 | 交接没触发 | 没发生压缩且轮次未到；`autoHandoff: false` | 手动 `/handoff`；检查配置 |
 | resume 没出现 | 压缩未结束；插件刚重载（内存态丢失）；首步无消息 | 再等一轮；手动 `project_handoff(injectResume=true)` |
 | 同名条目重复 | 模型重试写入 | 用 `supersedes` 合并；检索后手工清理旧条目 |
+| 某条记忆突然召回不到 | `expiresAt` 已到期（退出简报/普通召回/自动召回）；或状态非 active；或属于其他模块 | `project_recall(status:"active"/"any")` 显式查看；需要保留就续期，或 `project_review` 归档/回滚 |
+| 自动召回太吵或太少 | 阈值/停用词/预算不合适 | 打开 `autoRecallLog` 和面板统计看 score 来源；调 `autoRecallMinScore`、`autoRecallMaxHits`、`autoRecallChars`，或 `autoRecall:false` |
+| `project_review`/`/project prune --apply` 被拒 | `reviewEnabled` 默认 false；或会话只读/子代理；或 `backupId` 错误 | 配置 `reviewEnabled: true`；在可写根会话执行；先用预览确认候选 |
+| 依赖校验报环/未知模块 | `deps` 指向自己、不存在模块或形成环 | 按错误中的完整路径调整 `deps`；`/project doctor` 可检查手工改出的非法图 |
 
 ---
 
@@ -685,7 +772,8 @@ module: docs
 - **迁移**：把整个 `.dsh/` 目录带到新机器/新克隆即可，无需数据库。
 - **多项目**：每个项目各自维护 `.dsh/project/`，互不影响。
 - **卸载插件**：数据保留。
-- **重建索引**：删除 `catalog.json` 与 `.dsh/skills/` 后重新导出即可。
+- **重建索引**：删除 `catalog.json`、`.dsh/project/cache/`、`.dsh/project/usage.json` 与 `.dsh/skills/` 后重新导出即可；召回会按需从 Markdown 重建 BM25F 索引，面板统计也会重新累计，权威条目文件不受影响。
+- **归档回滚**：归档批次及其 manifest 在 `.dsh/project/reviews/`；在 `reviewEnabled: true` 时用 `project_review` 或 `/project restore <backupId>` 恢复。确认无需回滚前不要删除 `reviews/`。
 
 ---
 
@@ -703,6 +791,10 @@ module: docs
 │   ├── handoff/sessions/<session>.md
 │   ├── handoff/sessions/<session>.turns.json
 │   ├── handoff/modules/<module>.md
+│   ├── cache/search-index-v1.json
+│   ├── cache/auto-recall-stats.json
+│   ├── usage.json
+│   ├── reviews/<backupId>/manifest.json + entries/...
 │   ├── catalog.json
 │   └── brief.md
 └── skills/
@@ -715,14 +807,14 @@ module: docs
 
 | 路由 | 参数 | 返回 |
 |---|---|---|
-| `GET /dsh-project/api/state` | `sessionId` | 项目目录、条目计数、条目列表、模块、绑定、简报、交接 |
+| `GET /dsh-project/api/state` | `sessionId` | 项目目录、条目计数、条目列表（含生命周期/契约/访问统计字段）、模块（含 deps/tags）、绑定、简报、交接、`graph`（节点/边/breakingChains/errors）与 `autoRecall` 统计/配置 |
 | `GET /dsh-project/api/entry` | `sessionId`、`path=entries/<type>/<id>.md` | 条目正文 |
 
 仅在组合挂载了 `webServer` 时注册；路径经过白名单与项目内相对路径校验。
 
 ### 14.3 兼容性
 
-- Harness `^0.3.0-rc.3`（声明于 `engines.dsh`，已在 `0.3.0-rc.3` 验证）；
+- Harness `^0.3.0-rc.3`（声明于 `engines.dsh`，已在 `0.3.0-rc.3` 与 `0.3.0-rc.4` 验证）；
 - Node `^22.19.0 || >=24`；
 - 依赖 Host 提供的 `@deepseek-ai/dsh-llm`、`@deepseek-ai/dsh-tools`（peerDependencies）。
 

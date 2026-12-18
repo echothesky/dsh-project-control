@@ -14,5 +14,14 @@
         autoRecall: true
         autoRecallMaxHits: 2
         autoRecallChars: 360
+        autoRecallMinScore: 4
+        autoRecallLog: false
+        autoRecallStats: true
         subagentBriefChars: 600
+        searchIndex: true
+        usageTracking: true
+        reviewEnabled: false
+        reviewConfidenceThreshold: 0.4
+        auditStaleDays: 180
+        auditNoteAgeDays: 30
         readOnly: false

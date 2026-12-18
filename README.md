@@ -42,12 +42,20 @@ brief. No embeddings, no vector database, no network calls.
   KV-cache prefix survives.
 - **Durable store**: decisions, constraints, glossary terms, open questions and
   contracts, one Markdown file per entry. Written by the model through one tool,
-  fetched by exact keyword matching — no embeddings, no vector database.
+  fetched by a local BM25F index with Chinese bigrams and ASCII words — no
+  embeddings, no vector database, no network dependency.
+- **Fast, rebuildable retrieval**: the indexed fields are title, tags, module and
+  body with field weights and mtime/size incremental updates. The cache at
+  `.dsh/project/cache/search-index-v1.json` is derived; delete it or turn
+  `searchIndex: false` and recall transparently rebuilds/falls back to the
+  original Markdown scan. Whole-token gating keeps phrase semantics precise.
 - **Automatic recall**: before a step, active memories matching the current
-  prompt or the entry's `scope` (bound module id or recently touched file paths)
-  are surfaced in a small, separately budgeted reminder. This is on by default
-  and can be tuned or disabled with `autoRecall`, `autoRecallMaxHits` and
-  `autoRecallChars`.
+  prompt or the entry's `scope` (module id, path prefix, path glob or
+  `tag:<module-tag>`) are surfaced in a small, separately budgeted reminder.
+  This is on by default and can be tuned or disabled with `autoRecall`,
+  `autoRecallMaxHits`, `autoRecallChars`, `autoRecallMinScore` and
+  `autoRecallLog`. Optional statistics record checks, hits, zero-hit checks,
+  deduplication, per-entry score sources and restoration after compaction.
 - **Subagent and team inheritance**: subagent/AgentTeams member sessions inherit
   the parent's module binding (including persisted bindings when the parent is
   offline), receive a smaller read-only brief, and can recall/scope-search
@@ -60,12 +68,27 @@ brief. No embeddings, no vector database, no network calls.
 - **Modules**: module cards, session binding by working directory, module-scoped
   recall, and one command to open an isolated module session.
 - **Contracts**: `proposed` / `active` / `breaking` contract entries; a breaking
-  contract from a dependency surfaces in the brief and in the handoff.
+  contract from a dependency surfaces in the brief and in the handoff. Contracts
+  may add structured `key`, `version`, `breaking` summary and `migration` steps
+  while keeping their free-form body; `project-contracts` is emitted in stable
+  dependency-topological module order. Module `deps` are validated against
+  existing modules and reject self-dependencies and cycles with the full path.
+- **Lifecycle and governance**: entries accept optional `reviewAfter`,
+  `expiresAt` and `confidence`. Expired entries leave briefs, ordinary recall
+  and automatic recall while staying on disk for explicit-status history and
+  audit. `project_audit` / `/project doctor` reports stale/expired active
+  entries, duplicates, broken supersede links, empty bodies, orphan/unknown
+  modules and invalid dependency graphs without writing anything. Optional
+  `project_review` / `/project prune` archives by explicit rules with a full
+  backup + manifest and can restore it; apply/restore are disabled by default.
 - **On-demand skills**: export the store as `.dsh/skills/*/SKILL.md`; only
   name/description stay resident, bodies load through the `skill` tool. Exports
   refresh automatically after writes.
 - **Web board**: a "Project memory" conversation tab with entries, filters,
-  expanded bodies and the current session/module handoff.
+  expanded bodies, lifecycle/usage metadata, the current session/module
+  handoff, automatic-recall statistics and an SVG module dependency graph with
+  breaking dependency chains highlighted and cycles/dangling deps shown as
+  errors.
 
 ## Install
 
@@ -105,6 +128,10 @@ Human commands:
 ```text
 /project                       store status and the current module binding
 /project export all            regenerate .dsh/skills
+/project doctor                read-only audit (also /project audit)
+/project prune                 preview archiving candidates (no writes)
+/project prune --apply         archive with backup (requires reviewEnabled: true)
+/project restore <backupId>    roll back an archived batch
 /handoff <next step>           write a resume snapshot
 /module list                   list modules and the binding
 /module use docs               bind this session to a module
@@ -120,10 +147,16 @@ digest is not injected again. Failures degrade to no injection.
 
 **Automatic recall.** With `autoRecall: true`, each step also scores active
 entries against keywords from the latest user prompt and the `scope` paths of
-the bound module, recent file activity and current working directory. Only a
-few confident hits are appended as a separate sourced `auto-recall` message;
-rejected/superseded entries and unrelated modules are ignored. Repeated steps
-with the same visible recall do not inject it again.
+the bound module, recent file activity and current working directory. Scope
+also supports glob patterns and `tag:<module-tag>`. Only hits at or above
+`autoRecallMinScore` (default 4) are appended as a separate sourced `auto-recall`
+message; rejected/superseded/expired entries and unrelated modules are ignored.
+Repeated steps with the same visible recall do not inject it again. When
+`autoRecallStats` is on (default), derived counters live in
+`cache/auto-recall-stats.json` and are shown by `/project` and the Web panel;
+`autoRecallLog: true` adds an info line with hit ids and score sources.
+`usage.json` is a sidecar for `accessCount` / `lastUsedAt`, so canonical entry
+files are never rewritten by recall.
 
 **Subagent inheritance.** A session whose header has `origin: "subagent"` (or
 positive delegation depth) resolves the parent's module binding, falling back to
@@ -140,6 +173,15 @@ override (`/module use <id>`, stored in `sessions.json`), the longest module
 session"). Unbound sessions see the project layer, the module map and every
 breaking contract, but not module-owned decisions or constraints; bind a module
 or pass `module: "*"` to search across modules.
+
+**Lifecycle and review.** Ordinary `project_recall` (and automatic recall) hides
+entries whose `expiresAt` is due unless the caller passes an explicit `status`.
+`reviewAfter` marks a due review without expiring the entry. `project_audit`
+only reports. Archiving moves selected files into
+`reviews/<backupId>/entries/...` with a `manifest.json`; restoring verifies
+conflicts and writes the original files back. `reviewEnabled` defaults to
+`false`, so apply/restore fail closed; report/preview works in read-only and
+subagent sessions.
 
 **Compaction handoff.** `compaction/end` writes
 `handoff/sessions/<session>.md` (goal, module, next step, contracts, open
@@ -174,6 +216,11 @@ review, diff, version and hand-edit:
 │   ├── sessions/<id>.md    # per-session handoff (canonical)
 │   ├── sessions/<id>.turns.json  # persisted periodic-handoff counter
 │   └── modules/<id>.md     # latest handoff mirrored for a module
+├── cache/
+│   ├── search-index-v1.json     # derived BM25F index (delete/rebuild anytime)
+│   └── auto-recall-stats.json   # derived auto-recall observability counters
+├── usage.json               # accessCount / lastUsedAt sidecar (derived)
+├── reviews/<backupId>/      # optional archive backups + manifest for restore
 ├── catalog.json            # derived index, rebuildable
 └── brief.md                # human-readable mirror of the current brief
 
@@ -200,7 +247,16 @@ review, diff, version and hand-edit:
 | `autoRecall` | `true` | Inject scoped automatic memory reminders |
 | `autoRecallMaxHits` | `2` | Maximum entries per automatic reminder (1–5) |
 | `autoRecallChars` | `360` | Character budget for the automatic reminder body |
+| `autoRecallMinScore` | `4` | Minimum automatic-recall score (1–50; title hit 6, tag 4, body 2 per matching token, scope boost 8) |
+| `autoRecallLog` | `false` | Emit an info log line with hit ids and score-source fields |
+| `autoRecallStats` | `true` | Persist derived automatic-recall statistics in `cache/` |
 | `subagentBriefChars` | `600` | Brief budget for read-only inherited subagent/team sessions (capped by `maxBriefChars`) |
+| `searchIndex` | `true` | Use the local BM25F cache; `false` forces the Markdown scan fallback |
+| `usageTracking` | `true` | Maintain the `usage.json` access-count sidecar for writable sessions |
+| `reviewEnabled` | `false` | Allow `project_review` apply/restore and `/project prune --apply` |
+| `reviewConfidenceThreshold` | `0.4` | Low-confidence rule archives active entries below this value (0–1) |
+| `auditStaleDays` | `180` | Age threshold for `stale-active` audit findings |
+| `auditNoteAgeDays` | `30` | Age threshold for `unarchived-note` findings and the `stale-note` review rule |
 | `readOnly` | `false` | Read/inject/recall only: block every tool, command and automatic memory write |
 
 ## Documentation
@@ -237,8 +293,14 @@ checks run in GitHub Actions on Node 22 and Node 24.
 
 ## Known limitations
 
-- Contracts are free text; breaking-change propagation follows the module `deps`
-  declaration, not an import graph.
+- Contract bodies remain free text; breaking-change propagation follows the
+  module `deps` declaration, not an import graph. Structured fields are optional
+  metadata and legacy entries need no migration.
+- The BM25F cache is in-process and derived; external direct edits are picked up
+  by mtime/size reconciliation on the next recall. Multi-process writers are
+  still coordinated only by the existing per-process write queue.
+- Archiving is opt-in (`reviewEnabled: false` by default) and never automatic;
+  audit reports are advisory and do not delete memories.
 - Worktree cleanup is manual; the Git CLI fallback is used when the `worktrees`
   service is not composed.
 - File access uses Node `fs/promises` on the project directory rather than

@@ -2,6 +2,80 @@
 
 All notable changes to this project are documented here.
 
+## [Unreleased] — P1 memory deepening
+
+### Added
+
+- Local BM25F search index for `project_recall`: Unicode Han unigram/bigram
+  tokenization, ASCII words, field weights for title/tags/module/body,
+  whole-token phrase gating and mtime/size incremental reconciliation. The
+  index is a derived, delete-and-rebuild cache at
+  `.dsh/project/cache/search-index-v1.json`; missing/corrupt caches rebuild
+  from canonical Markdown and `searchIndex: false` falls back to the original
+  scan scorer. No new dependencies, embeddings or network calls.
+- `scope` extends beyond module ids/path prefixes to path globs (`*`, `?`,
+  `**`) and `tag:<module-tag>` aliases for automatic recall, manual recall and
+  panel filtering context.
+- Automatic-recall observability: optional info logging (`autoRecallLog`) with
+  hit ids and score-source fields, plus derived statistics in
+  `cache/auto-recall-stats.json` (checks, with-token checks, zero-hit,
+  injected reminders/entries, deduplicated checks, restorations after
+  compaction, per-entry score/source/token history). `/project` and the Web
+  panel surface these counters. New tunables: `autoRecallMinScore` (default 4)
+  and `autoRecallStats` (default true), with an expanded stopword list.
+- Sidecar access statistics (`usage.json`) for `accessCount` / `lastUsedAt`
+  updated by manual and automatic recall without rewriting canonical entries;
+  `usageTracking` can disable it and read-only/subagent sessions never write.
+- Lifecycle metadata on entries: optional `reviewAfter`, `expiresAt` and
+  `confidence`. Expired entries are hidden from briefs, ordinary recall and
+  automatic recall unless an explicit `status` is supplied; they remain on disk
+  for history and audit. Existing files need no migration.
+- Read-only `project_audit` tool and `/project doctor` (`/project audit`):
+  report expired/review-due/stale active entries, unarchived old notes, empty
+  bodies, duplicate ids/titles/bodies, near-duplicate bodies, broken
+  `supersedes` / `superseded_by` links, orphan/unknown modules and dependency
+  errors without modifying files.
+- Opt-in `project_review` tool and `/project prune` / `/project restore`:
+  preview archiving by `expired`, `low-confidence` (below
+  `reviewConfidenceThreshold`, default 0.4) or `stale-note` rules; apply moves
+  files into `.dsh/project/reviews/<backupId>/` with a complete backup and
+  manifest; restore puts them back after conflict checks. Apply/restore require
+  `reviewEnabled: true` (default false), a writable root session and keep
+  read-only/subagent reports available.
+- Structured contract metadata: optional `key`, `version`, `breaking` summary
+  and `migration` steps stored in frontmatter while preserving the free-form
+  body; validated as contract-only. `project-contracts` and module skills now
+  render these fields, and contract skills are emitted in stable
+  dependency-topological module order.
+- Module dependency validation on `project_module update`: unknown dependencies,
+  self-dependencies and cycles are rejected before any write with the complete
+  directed path (for example `beta → gamma → beta`). `project_module list` and
+  `/module list` report dependency errors found in hand-edited cards.
+- Web panel: SVG module dependency graph with breaking-contract providers,
+  affected breaking chains and explicit cycle/dangling error alerts; automatic
+  recall statistics panel; entry rows show scope, confidence, review/expiry
+  status, usage counts and structured contract details.
+- Configuration additions in `cordis.patch.yml`: `searchIndex`,
+  `usageTracking`, `autoRecallMinScore`, `autoRecallLog`, `autoRecallStats`,
+  `reviewEnabled`, `reviewConfidenceThreshold`, `auditStaleDays`,
+  `auditNoteAgeDays`.
+
+### Fixed
+
+- Audit resolves all supersede links against the full entry map before checking
+  them, so valid forward references are not reported as broken.
+
+### Tests / Docs
+
+- New regression files `test/search-index.test.mjs`,
+  `test/lifecycle.test.mjs`, `test/contracts-graph.test.mjs` (39 tests total)
+  cover BM25F ranking/fields, 800-entry latency, cache delete/corruption
+  rebuild, incremental edits, fallback, glob/tag scopes, usage sidecar, expiry
+  filtering, observability counters, audit immutability, backup/restore,
+  dependency validation, structured contract skills and graph payloads.
+- README, Chinese README and both usage guides document the new tools, commands,
+  configuration, storage layout and API payloads.
+
 ## [0.4.0] - 2026-12-18
 
 ### Changed

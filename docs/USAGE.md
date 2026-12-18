@@ -219,7 +219,9 @@ One Markdown file per entry: frontmatter plus body.
 | `note` | Process log, verification result, temporary context | `active` |
 
 Frontmatter: `id`, `type`, `title`, `status`, `tags`, `created`, `updated`,
-`supersedes`, `superseded_by`, `scope`, `module`.
+`supersedes`, `superseded_by`, `scope`, `module`, plus optional `reviewAfter`,
+`expiresAt`, `confidence` and contract-only `key`, `version`, `breaking`,
+`migration`. Legacy files without the new fields work unchanged.
 
 ### 4.3 Modules
 
@@ -227,6 +229,11 @@ A module card lives at `.dsh/project/modules/<id>.md`:
 
 - `path`: the project-relative directory the module owns, used for cwd binding;
 - `owner`, `status`, `deps`, `goal`, `contract` (text), `nextStep`.
+
+`project_module update` validates `deps`: every dependency must already exist,
+self-dependencies are rejected, and cycles fail with the full directed path
+(for example `module dependency cycle: beta → gamma → beta`) before any file is
+written.
 
 **Session binding order**:
 
@@ -255,6 +262,20 @@ A contract is a `type: contract` entry with one of three statuses:
 - `proposed`: under discussion;
 - `active`: current;
 - `breaking`: incompatible change.
+
+Contracts can additionally carry structured metadata while keeping their free
+Markdown body:
+
+| Field | Meaning |
+|---|---|
+| `key` | Stable interface key, e.g. `billing-api` |
+| `version` | Optional version label, e.g. `2.0.0` |
+| `breaking` | Breaking-change summary |
+| `migration` | Migration steps |
+
+`project-contracts` groups contracts by module in dependency-topological order
+(dependencies before consumers, project-level first) and sorts within a group
+by key/id, so timestamp-only card updates do not reshuffle the generated skill.
 
 A `breaking` contract surfaces in the brief of its own module and of every module
 that lists it in `deps`:
@@ -291,7 +312,7 @@ changes.
 
 ```
 module-<id>/SKILL.md        one per module: goal, contract, next step, decisions, constraints, questions
-project-contracts/SKILL.md  every contract and its status
+project-contracts/SKILL.md  structured contracts in stable module dependency order
 project-memory/SKILL.md     how to use the tools, commands and layout
 ```
 
@@ -311,6 +332,10 @@ model calls the `skill` tool. Writes trigger a debounced re-export (1.5 s).
 | `.dsh/project/handoff/modules/<module>.md` | Latest handoff mirrored for a module |
 | `.dsh/project/catalog.json` | Derived index, rebuildable |
 | `.dsh/project/brief.md` | Human-readable mirror of the current brief |
+| `.dsh/project/cache/search-index-v1.json` | Derived BM25F index; delete to rebuild |
+| `.dsh/project/cache/auto-recall-stats.json` | Derived auto-recall observability counters |
+| `.dsh/project/usage.json` | Access-count / last-used sidecar (never rewrites entries) |
+| `.dsh/project/reviews/<backupId>/` | Optional archive backups and restore manifest |
 | `.dsh/skills/` | Generated skills |
 
 `projectRoot` is the nearest ancestor containing `.git` or an existing
@@ -333,8 +358,12 @@ model chooses the tool.
 | `tags` | string[] | | Up to 8 retrieval tags |
 | `status` | enum | | `active` (default) / `rejected` / `proposed` / `breaking` |
 | `supersedes` | string[] | | Entry ids replaced by this one; they become `superseded` |
-| `scope` | string[] | | Path prefixes or module ids. Matching active files / the bound module boosts recall ranking and enables automatic recall |
+| `scope` | string[] | | Path prefixes, path globs (`*`, `?`, `**`), module ids or `tag:<module-tag>`. Matching active files / the bound module boosts recall ranking and enables automatic recall |
 | `module` | string | | Owning module id; defaults to the bound module, `"none"` for project level |
+| `reviewAfter` | ISO string | | When this entry should be reviewed; due items are reported by `project_audit` without expiring them |
+| `expiresAt` | ISO string | | After this instant the entry leaves briefs, ordinary recall and automatic recall; explicit `status` can still retrieve it |
+| `confidence` | number | | Optional 0–1 confidence score; low-confidence active entries are review/prune candidates |
+| `key`, `version`, `breaking`, `migration` | strings | | Contract-only structured interface metadata; rejected for other entry types |
 
 Returns `{ id, path, type, entries, briefChars, module }`. Example:
 
@@ -352,10 +381,10 @@ Returns `{ id, path, type, entries, briefChars, module }`. Example:
 
 | Parameter | Meaning |
 |---|---|
-| `query` | Keywords; Chinese substrings match without tokenization |
+| `query` | Keywords ranked by local BM25F (Chinese unigram/bigram indexing, ASCII words, field weights); whole-token gating preserves phrase precision |
 | `type` | Restrict to one entry type |
 | `tags` | Match any of these tags |
-| `status` | Filter by status: `active` (default) / `rejected` / `superseded` / `any` |
+| `status` | Filter by status: `active` (default) / `rejected` / `superseded` / `any`. With no explicit `status`, expired active entries are hidden; explicit `status` includes them |
 | `limit` | 1–10, default 5 |
 | `includeBody` | Include up to 800 characters of body |
 | `module` | Module id / `"*"` across modules / `"none"` project level; defaults to the bound module |
@@ -364,6 +393,14 @@ Returns `{ hits: [{id,type,title,status,tags,summary,path,module,updated}], tota
 
 > Recall returns summaries and paths, not full bodies; the model reads the file
 > when it needs detail.
+
+The local index is a derived cache. It reconciles entries by mtime+size,
+rebuilds automatically when missing/corrupt, and falls back to the original
+Markdown scan when `searchIndex: false` or the index cannot be used. Writable
+sessions update the `usage.json` sidecar (`accessCount`, `lastUsedAt`); read-only
+and subagent sessions perform no cache/usage/stats writes. Expired entries stay
+on disk for history and audit but are excluded from ordinary recall and
+automatic recall.
 
 ### 5.3 `project_handoff`
 
@@ -387,6 +424,9 @@ Returns `{ path, generated, reason, nextStep, activeFiles, openQuestions }`.
 
 `update` fields: `title`, `path`, `owner`, `status`
 (planned/active/paused/done), `deps`, `goal`, `contract`, `nextStep`, `tags`.
+`deps` must name existing modules; self-dependencies and cycles are rejected
+with the complete directed path. `list` includes any dependency errors found in
+hand-edited cards.
 
 ### 5.5 `project_export`
 
@@ -398,6 +438,38 @@ Returns `{ path, generated, reason, nextStep, activeFiles, openQuestions }`.
 
 Returns `{ written: [{name,path}], hint }`.
 
+### 5.6 `project_audit`
+
+Read-only health report; never writes or deletes. Optional `maxIssues` (1–500,
+default 100) limits only the rendered text. Returns `{ok, checkedAt, entries,
+modules, summary:{total,errors,warnings,infos}, issues:[{code,severity,message,
+entryId,module,path}]}`.
+
+Reported codes include:
+
+- lifecycle: `expired-active`, `review-due`, `stale-active`, `unarchived-note`,
+  `invalid-date`, `invalid-confidence`, `empty-body`;
+- duplicates: `duplicate-id`, `duplicate-title`, `duplicate-body`,
+  `near-duplicate` (character-trigram Jaccard ≥ 0.82);
+- links/modules: `broken-supersedes`, `broken-superseded-by`,
+  `superseded-without-link`, `unknown-module`, `orphan-module`;
+- dependencies: `unknown-dependency`, `self-dependency`, `dependency-cycle`.
+
+### 5.7 `project_review`
+
+| Parameter | Meaning |
+|---|---|
+| `action` | `report` (default, read-only preview) / `apply` / `restore` |
+| `rules` | For report/apply: `expired`, `low-confidence`, `stale-note`; default `expired` + `low-confidence` |
+| `backupId` | Required for `restore`, taken from the `apply` result |
+
+Preview always works and lists candidate ids with their rule. `apply` and
+`restore` require `reviewEnabled: true`, a writable session and are blocked in
+read-only/subagent sessions. `apply` copies selected files to
+`.dsh/project/reviews/<backupId>/entries/...`, writes `manifest.json`, then
+removes them from canonical `entries/`. `restore` refuses conflicting existing
+files, writes originals back, and leaves the backup/manifest for audit.
+
 ---
 
 ## 6. Command reference
@@ -406,6 +478,10 @@ Returns `{ written: [{name,path}], hint }`.
 |---|---|
 | `/project` | Status: counts, module binding, brief size, recent entries |
 | `/project export [all\|modules\|contracts\|project]` | Re-export skills |
+| `/project doctor` or `/project audit` | Read-only audit report; safe in read-only/subagent sessions |
+| `/project prune [rules]` | Preview archive candidates without writing |
+| `/project prune --apply [rules]` | Archive with backup; requires `reviewEnabled: true` |
+| `/project restore <backupId>` | Restore an archived batch; requires `reviewEnabled: true` |
 | `/handoff [next step]` | Write a handoff snapshot |
 | `/module` or `/module list` | List modules and the current binding |
 | `/module use <id>` | Bind this session to a module |
@@ -426,11 +502,21 @@ Contents:
 
 - **Stats**: entries, modules, brief size, current binding (module + source);
 - **Latest handoff card**: generated time, reason, next step, active files;
-- **Search**: id/title/summary/tags;
+- **Dependency graph**: SVG nodes/edges from module `deps`; breaking providers
+  are red, modules on a breaking dependency chain are highlighted, and the
+  affected path/contracts are listed. Cycles, self-deps and dangling deps are
+  listed in a red error box;
+- **Automatic recall**: enabled/disabled, max hits/chars/min score/log flag and
+  stats tiles (checks, with tokens, injected reminders, entries, zero-hit,
+  deduped, restored after compaction) plus recently injected entry ids with
+  score and source-field names (no raw prompt);
+- **Search**: id/title/summary/tags/module/key/scope;
 - **Type filter**: all, decision, constraint, glossary, question, contract, note;
 - **Module filter**: all modules / one module;
-- **Rows**: type, status and module badges, id, update time, tags, summary; click
-  to expand the full body;
+- **Rows**: type, status and module badges, id, update time, tags, `scope`,
+  confidence, review/expiry timestamps (due/expired highlighted), access count
+  and last-used time, summary; click to expand structured contract metadata and
+  the full body;
 - **Refresh** button.
 
 The panel is **read-only**; writes go through tools and commands. Data comes from
@@ -471,6 +557,13 @@ supersedes: []
 superseded_by: null
 scope: []
 module: host-core
+key: null
+version: null
+breaking: null
+migration: null
+reviewAfter: null
+expiresAt: null
+confidence: null
 ---
 
 ## Decision
@@ -525,6 +618,13 @@ title: Module card format and sections
 status: active
 tags: [contract, modules]
 module: docs
+key: docs-card-format
+version: 1.0.0
+breaking: null
+migration: null
+reviewAfter: null
+expiresAt: null
+confidence: 0.9
 ---
 
 ## Interface
@@ -535,8 +635,10 @@ module: docs
 Field names and order stay stable; new fields must be backward compatible.
 ```
 
-For incompatible changes set `status: breaking` and describe the migration in the
-body.
+For incompatible changes set `status: breaking`, fill the structured `breaking`
+summary and `migration` steps (they appear in `project-contracts`), and keep the
+free-form body for interface semantics. Existing entries without these fields
+need no migration.
 
 ### 8.5 sessions.json
 
@@ -563,7 +665,10 @@ legacy: it is read only when its `session` matches the current session.
 
 - `.dsh/project/`: **commit** — shared memory, reviewable, traceable;
 - `.dsh/skills/`: derived; commit or ignore, committing makes reviews easier;
-- `catalog.json`: either way (rebuildable);
+- `catalog.json`, `cache/`, `usage.json`: derived and rebuildable; committing is
+  optional, ignoring them avoids churn;
+- `reviews/<backupId>/`: archive backups + manifests; keep locally for rollback
+  (or commit intentionally if you want archived history versioned);
 - Never store secrets — the store usually ends up in Git.
 
 ---
@@ -586,7 +691,16 @@ Configuration lives on the `dsh-project` bundle row:
     autoRecall: true
     autoRecallMaxHits: 2
     autoRecallChars: 360
+    autoRecallMinScore: 4
+    autoRecallLog: false
+    autoRecallStats: true
     subagentBriefChars: 600
+    searchIndex: true
+    usageTracking: true
+    reviewEnabled: false
+    reviewConfidenceThreshold: 0.4
+    auditStaleDays: 180
+    auditNoteAgeDays: 30
     readOnly: false
 ```
 
@@ -602,7 +716,16 @@ Configuration lives on the `dsh-project` bundle row:
 | `autoRecall` | true | Disable to rely on explicit `project_recall` only |
 | `autoRecallMaxHits` | 2 | Lower to 1 for very small-context sessions; raise to 3–5 for broad recall |
 | `autoRecallChars` | 360 | Character budget for the reminder body; keep below `maxBriefChars` |
+| `autoRecallMinScore` | 4 | Raise to 6–8 to suppress body-only hits; lower to 2–3 only if recall is too sparse. Scope matches add 8 |
+| `autoRecallLog` | false | Enable for an info log line per check with tokens count, ids and score-source fields |
+| `autoRecallStats` | true | Derived counters in `cache/auto-recall-stats.json`; set false to disable writes |
 | `subagentBriefChars` | 600 | Smaller brief budget for inherited read-only subagent/team sessions (capped by `maxBriefChars`) |
+| `searchIndex` | true | Local BM25F index; set false to force the Markdown scan fallback or for troubleshooting |
+| `usageTracking` | true | Maintain sidecar `usage.json` for `accessCount` / `lastUsedAt`; never rewrites entry content |
+| `reviewEnabled` | false | Must be true to apply/restore `project_review` or `/project prune --apply`; previews always work |
+| `reviewConfidenceThreshold` | 0.4 | Active entries below this confidence are candidates for the `low-confidence` rule |
+| `auditStaleDays` | 180 | Age threshold (days) for `stale-active` audit findings |
+| `auditNoteAgeDays` | 30 | Age threshold for active notes (`unarchived-note`) and the `stale-note` review rule |
 | `readOnly` | false | Set true for read/inject/recall only; blocks all tool, command and automatic memory writes (`project_export` dryRun still works) |
 
 ---
@@ -737,7 +860,14 @@ tuning `maxBriefChars`.
 - **Migrate**: move the `.dsh/` directory; no database.
 - **Multiple projects**: each keeps its own `.dsh/project/`.
 - **Uninstall**: data is kept.
-- **Rebuild indexes**: delete `catalog.json` and `.dsh/skills/`, then export again.
+- **Rebuild indexes**: delete `catalog.json`, `.dsh/project/cache/`,
+  `.dsh/project/usage.json` and `.dsh/skills/`; recall rebuilds the BM25F index
+  and sidebar statistics on demand, then export again. Canonical entry Markdown
+  files are never modified by these derived caches.
+- **Archive rollback**: archived batches live under `.dsh/project/reviews/` with
+  a manifest; restore with `project_review` or `/project restore <backupId>`
+  while `reviewEnabled: true`. Never delete `reviews/` before confirming you no
+  longer need rollback.
 
 ---
 
@@ -755,6 +885,10 @@ tuning `maxBriefChars`.
 │   ├── handoff/sessions/<session>.md
 │   ├── handoff/sessions/<session>.turns.json
 │   ├── handoff/modules/<module>.md
+│   ├── cache/search-index-v1.json
+│   ├── cache/auto-recall-stats.json
+│   ├── usage.json
+│   ├── reviews/<backupId>/manifest.json + entries/...
 │   ├── catalog.json
 │   └── brief.md
 └── skills/
@@ -767,7 +901,7 @@ tuning `maxBriefChars`.
 
 | Route | Parameters | Returns |
 |---|---|---|
-| `GET /dsh-project/api/state` | `sessionId` | Project dir, counts, entries, modules, binding, brief, handoff |
+| `GET /dsh-project/api/state` | `sessionId` | Project dir, counts, entries (with lifecycle/contract/usage fields), modules (with deps/tags), binding, brief, handoff, `graph` (nodes/edges/breakingChains/errors) and `autoRecall` stats/config |
 | `GET /dsh-project/api/entry` | `sessionId`, `path=entries/<type>/<id>.md` | Entry body |
 
 Registered only when the composition mounts `webServer`; paths are whitelisted and
@@ -775,7 +909,8 @@ confined to the project.
 
 ### 14.3 Compatibility
 
-- Harness `^0.3.0-rc.3` (declared in `engines.dsh`; verified on `0.3.0-rc.3`);
+- Harness `^0.3.0-rc.3` (declared in `engines.dsh`; verified on `0.3.0-rc.3` and
+  `0.3.0-rc.4`);
 - Node `^22.19.0 || >=24`;
 - Depends on Host-provided `@deepseek-ai/dsh-llm` and `@deepseek-ai/dsh-tools`
   (peerDependencies).
