@@ -68,6 +68,12 @@ brief. No embeddings, no vector database, no network calls.
   Content-Type, a bounded body and the same `assertWritable` guard, per-project
   queue/atomic replace and canonical validation used by tools; read-only and
   subagent sessions receive 403 while previews remain available.
+- **Button feedback and accessible states**: every panel button, filter chip and
+  entry row has hover, pressed, keyboard focus-visible, disabled and busy
+  states (with reduced-motion support). Async actions show a spinner and
+  action-specific label on the clicked control, lock duplicate submissions and
+  report success or failure in a viewport-fixed dismissible toast. Opening an
+  editor scrolls to it and focuses the title; preview and save reveal the diff.
 - **Compaction handoff**: on `compaction/end` a session-scoped resume snapshot is
   written and a short resume brief is injected on the next request. Module-bound
   sessions also mirror the snapshot to their module so a teammate can pick it up.

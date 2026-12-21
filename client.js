@@ -13,7 +13,269 @@ window.__ModuleLoader__.load({
   factory(require) {
     const React = require('react')
     const h = React.createElement
-    const { useEffect, useMemo, useState } = React
+    const { useEffect, useMemo, useRef, useState } = React
+    const REDUCED_MOTION_QUERY = '(prefers-reduced-motion: reduce)'
+    const STYLE_ID = 'dsh-project-control-feedback-styles'
+    const FEEDBACK_CSS = `
+      .dsh-pc-btn {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        user-select: none;
+        -webkit-tap-highlight-color: transparent;
+        transition: transform 90ms ease, filter 120ms ease, box-shadow 120ms ease, background-color 120ms ease, border-color 120ms ease, color 120ms ease, opacity 120ms ease;
+      }
+      .dsh-pc-btn:hover:not(:disabled) {
+        filter: brightness(1.06);
+        transform: translateY(-1px);
+        box-shadow: 0 3px 9px rgba(0, 0, 0, 0.14);
+      }
+      .dsh-pc-btn--secondary:hover:not(:disabled),
+      .dsh-pc-btn--small:hover:not(:disabled) {
+        border-color: var(--dsw-alias-brand-primary) !important;
+        color: var(--dsw-alias-label-primary) !important;
+      }
+      .dsh-pc-btn:active:not(:disabled) {
+        filter: brightness(0.92);
+        transform: translateY(1px) scale(0.97);
+        box-shadow: 0 1px 2px rgba(0, 0, 0, 0.12);
+        transition-duration: 35ms;
+      }
+      .dsh-pc-btn:focus-visible,
+      .dsh-pc-chip:focus-visible,
+      .dsh-pc-row:focus-visible,
+      .dsh-pc-toast-close:focus-visible,
+      .dsh-pc-panel-target:focus-visible {
+        outline: 2px solid var(--dsw-alias-brand-primary);
+        outline-offset: 2px;
+      }
+      .dsh-pc-btn:disabled {
+        cursor: not-allowed !important;
+        opacity: 0.5;
+        filter: none !important;
+        transform: none !important;
+        box-shadow: none !important;
+      }
+      .dsh-pc-btn[aria-busy="true"] {
+        cursor: progress !important;
+        opacity: 0.86;
+      }
+      .dsh-pc-spinner {
+        display: inline-block;
+        width: 11px;
+        height: 11px;
+        margin-right: 6px;
+        flex: 0 0 auto;
+        border: 2px solid currentColor;
+        border-right-color: transparent;
+        border-radius: 50%;
+        vertical-align: -1px;
+        animation: dsh-pc-spin 0.7s linear infinite;
+      }
+      @keyframes dsh-pc-spin {
+        to { transform: rotate(360deg); }
+      }
+      .dsh-pc-chip {
+        display: inline-flex;
+        align-items: center;
+        user-select: none;
+        transition: transform 90ms ease, box-shadow 120ms ease, background-color 120ms ease, border-color 120ms ease, color 120ms ease;
+      }
+      .dsh-pc-chip:hover {
+        border-color: var(--dsw-alias-brand-primary) !important;
+        box-shadow: 0 2px 7px rgba(0, 0, 0, 0.12);
+        transform: translateY(-1px);
+      }
+      .dsh-pc-chip[aria-pressed="false"]:hover {
+        color: var(--dsw-alias-label-primary) !important;
+        background: var(--dsw-alias-bg-layer-1) !important;
+      }
+      .dsh-pc-chip:active {
+        transform: translateY(1px) scale(0.96);
+        box-shadow: none;
+        transition-duration: 35ms;
+      }
+      .dsh-pc-chip[aria-pressed="true"] {
+        background: var(--dsw-alias-bg-layer-1) !important;
+        background: color-mix(in srgb, var(--dsw-alias-brand-primary) 15%, var(--dsw-alias-bg-layer-1)) !important;
+        border-color: var(--dsw-alias-brand-primary) !important;
+        color: var(--dsw-alias-brand-primary) !important;
+        font-weight: 600;
+        box-shadow: inset 0 0 0 1px var(--dsw-alias-brand-primary);
+      }
+      .dsh-pc-chip-check {
+        margin-right: 4px;
+        font-size: 10px;
+        font-weight: 700;
+        line-height: 1;
+      }
+      .dsh-pc-row {
+        transition: transform 100ms ease, box-shadow 130ms ease, border-color 130ms ease, background-color 130ms ease;
+      }
+      .dsh-pc-row:hover {
+        border-color: var(--dsw-alias-brand-primary) !important;
+        background: var(--dsw-alias-bg-layer-1) !important;
+        background: color-mix(in srgb, var(--dsw-alias-brand-primary) 5%, var(--dsw-alias-bg-layer-1)) !important;
+        box-shadow: 0 3px 10px rgba(0, 0, 0, 0.10);
+      }
+      .dsh-pc-row:active {
+        transform: scale(0.996);
+        transition-duration: 35ms;
+      }
+      .dsh-pc-row[aria-expanded="true"] {
+        border-color: var(--dsw-alias-brand-primary) !important;
+        background: var(--dsw-alias-bg-layer-1) !important;
+        background: color-mix(in srgb, var(--dsw-alias-brand-primary) 9%, var(--dsw-alias-bg-layer-1)) !important;
+        box-shadow: 0 0 0 1px var(--dsw-alias-brand-primary);
+      }
+      .dsh-pc-row[aria-busy="true"] {
+        cursor: progress;
+      }
+      .dsh-pc-inline-busy {
+        display: inline-flex;
+        align-items: center;
+      }
+      .dsh-pc-panel-target:focus {
+        outline: none;
+      }
+      .dsh-pc-panel-target:focus-visible {
+        outline: 2px solid var(--dsw-alias-brand-primary);
+        outline-offset: 2px;
+      }
+      .dsh-pc-toast-layer {
+        position: fixed;
+        right: 24px;
+        bottom: 24px;
+        z-index: 2147483000;
+        display: flex;
+        flex-direction: column;
+        align-items: flex-end;
+        gap: 8px;
+        max-width: min(420px, calc(100vw - 32px));
+        pointer-events: none;
+      }
+      .dsh-pc-toast {
+        pointer-events: auto;
+        display: flex;
+        align-items: flex-start;
+        gap: 9px;
+        max-width: 100%;
+        box-sizing: border-box;
+        padding: 10px 10px 10px 12px;
+        border: 1px solid var(--dsw-alias-border-l1);
+        border-left-width: 4px;
+        border-radius: 10px;
+        background: var(--dsw-alias-bg-layer-1);
+        color: var(--dsw-alias-label-primary);
+        box-shadow: 0 10px 28px rgba(0, 0, 0, 0.20);
+        font-size: 12px;
+        line-height: 1.55;
+        animation: dsh-pc-toast-in 180ms ease-out;
+      }
+      .dsh-pc-toast--success {
+        border-color: var(--dsw-alias-state-success-primary);
+      }
+      .dsh-pc-toast--error {
+        border-color: var(--dsw-alias-state-error-primary);
+        color: var(--dsw-alias-state-error-primary);
+      }
+      .dsh-pc-toast-mark {
+        flex: 0 0 auto;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 18px;
+        height: 18px;
+        border-radius: 50%;
+        color: var(--dsw-alias-bg-base);
+        background: var(--dsw-alias-state-success-primary);
+        font-size: 11px;
+        font-weight: 700;
+        line-height: 1;
+      }
+      .dsh-pc-toast--error .dsh-pc-toast-mark {
+        background: var(--dsw-alias-state-error-primary);
+      }
+      .dsh-pc-toast-text {
+        flex: 1 1 auto;
+        min-width: 0;
+        overflow-wrap: anywhere;
+        white-space: pre-wrap;
+      }
+      .dsh-pc-toast-close {
+        flex: 0 0 auto;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 22px;
+        height: 22px;
+        padding: 0;
+        border: 0;
+        border-radius: 6px;
+        background: transparent;
+        color: inherit;
+        opacity: 0.72;
+        cursor: pointer;
+        font: inherit;
+        font-size: 17px;
+        line-height: 1;
+        transition: transform 90ms ease, opacity 120ms ease, background-color 120ms ease;
+      }
+      .dsh-pc-toast-close:hover {
+        opacity: 1;
+        background: color-mix(in srgb, currentColor 14%, transparent);
+        transform: scale(1.06);
+      }
+      .dsh-pc-toast-close:active {
+        transform: scale(0.88);
+        transition-duration: 35ms;
+      }
+      @keyframes dsh-pc-toast-in {
+        from { opacity: 0; transform: translateY(8px) scale(0.98); }
+        to { opacity: 1; transform: translateY(0) scale(1); }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .dsh-pc-btn,
+        .dsh-pc-chip,
+        .dsh-pc-row,
+        .dsh-pc-toast,
+        .dsh-pc-toast-close {
+          transition: none !important;
+          animation: none !important;
+        }
+        .dsh-pc-btn:hover,
+        .dsh-pc-btn:active,
+        .dsh-pc-chip:hover,
+        .dsh-pc-chip:active,
+        .dsh-pc-row:active,
+        .dsh-pc-toast-close:hover,
+        .dsh-pc-toast-close:active {
+          transform: none !important;
+        }
+        .dsh-pc-spinner {
+          animation: none !important;
+        }
+      }
+    `
+
+    function prefersReducedMotion() {
+      return (
+        typeof window !== 'undefined' &&
+        typeof window.matchMedia === 'function' &&
+        window.matchMedia(REDUCED_MOTION_QUERY).matches
+      )
+    }
+
+    function ensureFeedbackStyles() {
+      if (typeof document === 'undefined' || !document.head) return
+      let style = document.getElementById(STYLE_ID)
+      if (!style) {
+        style = document.createElement('style')
+        style.id = STYLE_ID
+        if (typeof document.head.appendChild === 'function') document.head.appendChild(style)
+      }
+      style.textContent = FEEDBACK_CSS
+    }
 
     const EN = {
       tab: 'Project',
@@ -137,6 +399,20 @@ window.__ModuleLoader__.load({
       briefRemoved: 'removed',
       autoRecallRecent: 'Recent auto-recall hits',
       workingOn: 'Working…',
+      refreshing: 'Refreshing…',
+      exporting: 'Re-exporting…',
+      rejecting: 'Rejecting…',
+      restoring: 'Restoring…',
+      markingStale: 'Marking…',
+      refreshDone: 'Refreshed.',
+      previewReady: 'Preview updated — not saved yet.',
+      savedNew: 'New entry saved:',
+      savedChanges: 'Changes saved:',
+      savedSuperseded: 'Entry superseded:',
+      rejectedDone: 'Entry rejected.',
+      restoredDone: 'Entry restored.',
+      markedStaleDone: 'Entry marked stale.',
+      dismiss: 'Dismiss',
     }
 
     const ZH = {
@@ -261,6 +537,20 @@ window.__ModuleLoader__.load({
       briefRemoved: '移除',
       autoRecallRecent: '最近自动召回命中',
       workingOn: '处理中…',
+      refreshing: '刷新中…',
+      exporting: '重新导出中…',
+      rejecting: '否决中…',
+      restoring: '恢复中…',
+      markingStale: '标记中…',
+      refreshDone: '已刷新。',
+      previewReady: '预览已更新，尚未保存。',
+      savedNew: '已新增条目：',
+      savedChanges: '已保存修改：',
+      savedSuperseded: '已取代条目：',
+      rejectedDone: '已否决该条目。',
+      restoredDone: '已恢复该条目。',
+      markedStaleDone: '已标记为过时。',
+      dismiss: '关闭提示',
     }
 
     const COLORS = {
@@ -324,6 +614,8 @@ window.__ModuleLoader__.load({
       chipActive: {
         borderColor: 'var(--dsw-alias-brand-primary)',
         color: 'var(--dsw-alias-brand-primary)',
+        fontWeight: 600,
+        boxShadow: 'inset 0 0 0 1px var(--dsw-alias-brand-primary)',
       },
       search: {
         marginTop: 12,
@@ -582,6 +874,10 @@ window.__ModuleLoader__.load({
         const text = String(value ?? '')
         return text.length > max ? `${text.slice(0, Math.max(1, max - 1))}…` : text
       }
+      const busyContent = (active, text, idle) =>
+        active
+          ? [h('span', { key: 'spinner', className: 'dsh-pc-spinner', 'aria-hidden': 'true' }), text]
+          : idle
 
       function layoutGraph(graph) {
         const nodes = Array.isArray(graph?.nodes) ? graph.nodes : []
@@ -925,8 +1221,9 @@ window.__ModuleLoader__.load({
         return payload
       }
 
-      function EditorPanel({ editor, busy, moduleOptions, onField, onPreview, onSave, onCancel }) {
+      function EditorPanel({ editor, busy, moduleOptions, onField, onPreview, onSave, onCancel, panelRef }) {
         const fields = editor.fields
+        const anyBusy = Boolean(busy)
         const title =
           editor.mode === 'create'
             ? t('addTitle')
@@ -976,13 +1273,20 @@ window.__ModuleLoader__.load({
                   type: options.inputType ?? 'text',
                   value: fields[name],
                   placeholder: options.placeholder ?? '',
+                  'data-dsh-pc-autofocus': name === 'title' ? 'true' : undefined,
                   onChange: (event) => onField(name, event.target.value),
                 }),
           )
         }
         return h(
           'section',
-          { style: styles.panel },
+          {
+            ref: panelRef,
+            style: styles.panel,
+            className: 'dsh-pc-panel-target',
+            tabIndex: -1,
+            'aria-label': title,
+          },
           h('h3', { style: styles.panelTitle }, title),
           editor.mode === 'supersede'
             ? h('div', { style: styles.muted }, `${editor.id} → new entry (old entry becomes superseded)`)
@@ -1014,25 +1318,56 @@ window.__ModuleLoader__.load({
             { style: styles.formActions },
             h(
               'button',
-              { type: 'button', style: styles.buttonPrimary, disabled: Boolean(busy), onClick: onSave },
-              busy === 'save' ? t('saving') : t('save'),
+              {
+                type: 'button',
+                className: 'dsh-pc-btn dsh-pc-btn--primary',
+                style: styles.buttonPrimary,
+                disabled: anyBusy,
+                'aria-busy': busy === 'save' ? 'true' : undefined,
+                onClick: onSave,
+              },
+              busyContent(busy === 'save', t('saving'), t('save')),
             ),
             h(
               'button',
-              { type: 'button', style: styles.button, disabled: Boolean(busy), onClick: onPreview },
-              busy === 'preview' ? t('working') : t('previewDiff'),
+              {
+                type: 'button',
+                className: 'dsh-pc-btn dsh-pc-btn--secondary',
+                style: styles.button,
+                disabled: anyBusy,
+                'aria-busy': busy === 'preview' ? 'true' : undefined,
+                onClick: onPreview,
+              },
+              busyContent(busy === 'preview', t('working'), t('previewDiff')),
             ),
-            h('button', { type: 'button', style: styles.button, disabled: Boolean(busy), onClick: onCancel }, t('cancel')),
+            h(
+              'button',
+              {
+                type: 'button',
+                className: 'dsh-pc-btn dsh-pc-btn--secondary',
+                style: styles.button,
+                disabled: anyBusy,
+                onClick: onCancel,
+              },
+              t('cancel'),
+            ),
           ),
         )
       }
 
-      function DiffPanel({ diffState }) {
+      function DiffPanel({ diffState, panelRef }) {
         if (!diffState) return null
         const rows = Array.isArray(diffState.rows) ? diffState.rows : []
         return h(
           'section',
-          { style: styles.panel },
+          {
+            ref: panelRef,
+            style: styles.panel,
+            className: 'dsh-pc-panel-target',
+            tabIndex: -1,
+            role: 'region',
+            'aria-label': diffState.title || t('previewTitle'),
+          },
           h('h3', { style: styles.panelTitle }, diffState.title || t('previewTitle')),
           h(
             'div',
@@ -1112,6 +1447,30 @@ window.__ModuleLoader__.load({
         )
       }
 
+      function Toast({ kind, message, onDismiss, dismissLabel }) {
+        return h(
+          'div',
+          {
+            className: `dsh-pc-toast dsh-pc-toast--${kind}`,
+            role: kind === 'error' ? 'alert' : 'status',
+            'aria-atomic': 'true',
+          },
+          h('span', { className: 'dsh-pc-toast-mark', 'aria-hidden': 'true' }, kind === 'error' ? '!' : '✓'),
+          h('span', { className: 'dsh-pc-toast-text' }, message),
+          h(
+            'button',
+            {
+              type: 'button',
+              className: 'dsh-pc-toast-close',
+              title: dismissLabel,
+              'aria-label': dismissLabel,
+              onClick: onDismiss,
+            },
+            '×',
+          ),
+        )
+      }
+
       return function ProjectMemoryView(props) {
         const sessionId = props && props.sessionId ? props.sessionId : ''
         const [reloadKey, setReloadKey] = useState(0)
@@ -1125,11 +1484,36 @@ window.__ModuleLoader__.load({
         const [editor, setEditor] = useState(null)
         const [diffState, setDiffState] = useState(null)
         const [busy, setBusy] = useState('')
+        const [editorFocusKey, setEditorFocusKey] = useState(0)
         const [notice, setNotice] = useState('')
         const [actionError, setActionError] = useState('')
+        const busyRef = useRef('')
+        const manualRefreshRef = useRef(false)
+        const editorRef = useRef(null)
+        const diffRef = useRef(null)
+
+        const beginBusy = (token) => {
+          if (busyRef.current) return false
+          busyRef.current = token
+          setBusy(token)
+          return true
+        }
+
+        const endBusy = (token) => {
+          if (busyRef.current !== token) return
+          busyRef.current = ''
+          setBusy('')
+        }
+
+        useEffect(() => {
+          if (!notice) return undefined
+          const timer = setTimeout(() => setNotice(''), 5000)
+          return () => clearTimeout(timer)
+        }, [notice])
 
         useEffect(() => {
           if (!sessionId) {
+            endBusy('refresh')
             setState({ status: 'error', data: null, error: 'No session id' })
             return undefined
           }
@@ -1142,18 +1526,51 @@ window.__ModuleLoader__.load({
           }))
           fetchJson(`/dsh-project/api/state?sessionId=${encodeURIComponent(sessionId)}`, controller.signal)
             .then((data) => {
-              if (alive) setState({ status: 'ready', data, error: '' })
+              if (!alive) return
+              setState({ status: 'ready', data, error: '' })
+              if (manualRefreshRef.current) {
+                manualRefreshRef.current = false
+                setNotice(t('refreshDone'))
+              }
             })
             .catch((error) => {
-              if (alive && error && error.name !== 'AbortError') {
-                setState({ status: 'error', data: null, error: String(error.message || error) })
+              if (!alive || !error || error.name === 'AbortError') return
+              setState({ status: 'error', data: null, error: String(error.message || error) })
+              if (manualRefreshRef.current) {
+                manualRefreshRef.current = false
+                setActionError(String(error.message || error))
               }
+            })
+            .finally(() => {
+              if (alive) endBusy('refresh')
             })
           return () => {
             alive = false
             controller.abort()
           }
         }, [sessionId, reloadKey])
+
+        useEffect(() => {
+          if (editorFocusKey === 0 || editor === null) return
+          const node = editorRef.current
+          if (!node) return
+          if (typeof node.scrollIntoView === 'function') {
+            node.scrollIntoView({ block: 'nearest', behavior: prefersReducedMotion() ? 'auto' : 'smooth' })
+          }
+          const input =
+            typeof node.querySelector === 'function' ? node.querySelector('[data-dsh-pc-autofocus="true"]') : null
+          if (input && typeof input.focus === 'function') input.focus({ preventScroll: true })
+        }, [editorFocusKey])
+
+        useEffect(() => {
+          if (diffState === null) return
+          const node = diffRef.current
+          if (!node) return
+          if (typeof node.scrollIntoView === 'function') {
+            node.scrollIntoView({ block: 'nearest', behavior: prefersReducedMotion() ? 'auto' : 'smooth' })
+          }
+          if (typeof node.focus === 'function') node.focus({ preventScroll: true })
+        }, [diffState])
 
         const entries = useMemo(() => {
           const data = state.data
@@ -1222,10 +1639,12 @@ window.__ModuleLoader__.load({
               migration: '',
             },
           })
+          setEditorFocusKey((key) => key + 1)
         }
 
         const startEdit = async (entry, mode) => {
-          setBusy('load')
+          const token = `load:${mode}:${entry.id}`
+          if (!beginBusy(token)) return
           setActionError('')
           setNotice('')
           setDiffState(null)
@@ -1251,10 +1670,11 @@ window.__ModuleLoader__.load({
                 migration: entry.migration || '',
               },
             })
+            setEditorFocusKey((key) => key + 1)
           } catch (error) {
             setActionError(String((error && error.message) || error))
           } finally {
-            setBusy('')
+            endBusy(token)
           }
         }
 
@@ -1265,64 +1685,78 @@ window.__ModuleLoader__.load({
         }
 
         const runPreview = async () => {
-          if (editor === null) return
-          setBusy('preview')
+          const draft = editor
+          if (draft === null) return
+          if (!beginBusy('preview')) return
           setActionError('')
           setNotice('')
           try {
             const result = await mutateJson({
               sessionId,
               action: 'preview',
-              ...(editor.id ? { id: editor.id } : {}),
-              ...(editor.mode === 'supersede' ? { mode: 'supersede' } : {}),
-              entry: buildEntryPayload(editor.fields),
+              ...(draft.id ? { id: draft.id } : {}),
+              ...(draft.mode === 'supersede' ? { mode: 'supersede' } : {}),
+              entry: buildEntryPayload(draft.fields),
             })
             setDiffState({ title: t('previewTitle'), rows: result.diff, summary: result.summary })
+            setNotice(t('previewReady'))
           } catch (error) {
             setActionError(String((error && error.message) || error))
           } finally {
-            setBusy('')
+            endBusy('preview')
           }
         }
 
         const saveEditor = async () => {
-          if (editor === null) return
-          setBusy('save')
+          const draft = editor
+          if (draft === null) return
+          if (!beginBusy('save')) return
           setActionError('')
           setNotice('')
           try {
-            const action = editor.mode === 'create' ? 'create' : editor.mode === 'edit' ? 'update' : 'supersede'
+            const action = draft.mode === 'create' ? 'create' : draft.mode === 'edit' ? 'update' : 'supersede'
             const result = await mutateJson({
               sessionId,
               action,
-              ...(editor.id ? { id: editor.id } : {}),
-              entry: buildEntryPayload(editor.fields),
+              ...(draft.id ? { id: draft.id } : {}),
+              entry: buildEntryPayload(draft.fields),
             })
-            setNotice(result.message || t('saved'))
+            const savedId = result.id || draft.id || ''
+            setNotice(
+              action === 'create'
+                ? `${t('savedNew')} ${savedId}`.trim()
+                : action === 'update'
+                  ? `${t('savedChanges')} ${savedId}`.trim()
+                  : `${t('savedSuperseded')} ${draft.id || ''} → ${savedId}`,
+            )
             setDiffState({
-              title: `${action} · ${result.id || editor.id || ''}`,
+              title: `${action} · ${savedId}`,
               rows: result.diff || [],
               summary: result.summary || { added: 0, removed: 0 },
             })
             setEditor(null)
             setBodies({})
+            setExpandedPath('')
             setBodyError('')
             setReloadKey((key) => key + 1)
           } catch (error) {
             setActionError(String((error && error.message) || error))
           } finally {
-            setBusy('')
+            endBusy('save')
           }
         }
 
         const quickAction = async (action, entry) => {
-          setBusy(`${action}:${entry.id}`)
+          const token = `${action}:${entry.id}`
+          if (!beginBusy(token)) return
           setActionError('')
           setNotice('')
           setDiffState(null)
           try {
             const result = await mutateJson({ sessionId, action, id: entry.id })
-            setNotice(result.message || t('saved'))
+            const successKey =
+              action === 'reject' ? 'rejectedDone' : action === 'restore' ? 'restoredDone' : action === 'mark-stale' ? 'markedStaleDone' : ''
+            setNotice(successKey ? t(successKey) : result.message || t('saved'))
             if (Array.isArray(result.diff) && result.diff.length > 0) {
               setDiffState({
                 title: `${action} · ${entry.id}`,
@@ -1331,16 +1765,17 @@ window.__ModuleLoader__.load({
               })
             }
             setBodies({})
+            setExpandedPath('')
             setReloadKey((key) => key + 1)
           } catch (error) {
             setActionError(String((error && error.message) || error))
           } finally {
-            setBusy('')
+            endBusy(token)
           }
         }
 
         const exportSkillsNow = async () => {
-          setBusy('export')
+          if (!beginBusy('export')) return
           setActionError('')
           setNotice('')
           try {
@@ -1350,8 +1785,17 @@ window.__ModuleLoader__.load({
           } catch (error) {
             setActionError(String((error && error.message) || error))
           } finally {
-            setBusy('')
+            endBusy('export')
           }
+        }
+
+        const refreshState = () => {
+          if (state.status === 'loading' || state.status === 'refreshing') return
+          if (!beginBusy('refresh')) return
+          setActionError('')
+          setNotice('')
+          manualRefreshRef.current = true
+          setReloadKey((key) => key + 1)
         }
 
         const data = state.data
@@ -1382,6 +1826,9 @@ window.__ModuleLoader__.load({
           brief ? `${t('brief')} ${brief.chars} ${t('chars')}` : null,
           `${t('bound')}: ${bound.moduleId || t('projectLevel')}${bound.moduleId ? ` (${bound.source})` : ''}`,
         ].filter(Boolean)
+        const loadingState = state.status === 'loading' || state.status === 'refreshing'
+        const controlsBusy = Boolean(busy) || loadingState
+        const refreshBusy = busy === 'refresh' || loadingState
 
         return h(
           'div',
@@ -1397,24 +1844,39 @@ window.__ModuleLoader__.load({
               { style: styles.headerActions },
               h(
                 'button',
-                { type: 'button', style: styles.buttonPrimary, disabled: Boolean(busy), onClick: startCreate },
+                {
+                  type: 'button',
+                  className: 'dsh-pc-btn dsh-pc-btn--primary',
+                  style: styles.buttonPrimary,
+                  disabled: controlsBusy,
+                  onClick: startCreate,
+                },
                 t('addEntry'),
-              ),
-              h(
-                'button',
-                { type: 'button', style: styles.button, disabled: Boolean(busy), onClick: exportSkillsNow },
-                busy === 'export' ? t('working') : t('exportNow'),
               ),
               h(
                 'button',
                 {
                   type: 'button',
+                  className: 'dsh-pc-btn dsh-pc-btn--secondary',
                   style: styles.button,
-                  disabled: Boolean(busy),
-                  onClick: () => setReloadKey((key) => key + 1),
+                  disabled: controlsBusy,
+                  'aria-busy': busy === 'export' ? 'true' : undefined,
+                  onClick: exportSkillsNow,
+                },
+                busyContent(busy === 'export', t('exporting'), t('exportNow')),
+              ),
+              h(
+                'button',
+                {
+                  type: 'button',
+                  className: 'dsh-pc-btn dsh-pc-btn--secondary',
+                  style: styles.button,
+                  disabled: controlsBusy,
+                  'aria-busy': refreshBusy ? 'true' : undefined,
+                  onClick: refreshState,
                   title: t('refresh'),
                 },
-                state.status === 'refreshing' ? t('loading') : t('refresh'),
+                busyContent(refreshBusy, t('refreshing'), t('refresh')),
               ),
             ),
           ),
@@ -1423,8 +1885,6 @@ window.__ModuleLoader__.load({
             { style: styles.meta },
             stats.map((text, index) => h('span', { key: `stat-${index}`, style: styles.muted }, text)),
           ),
-          notice ? h('div', { style: styles.notice, role: 'status' }, notice) : null,
-          actionError ? h('div', { style: styles.errorBanner, role: 'alert' }, actionError) : null,
           handoff
             ? h(
                 'section',
@@ -1467,6 +1927,7 @@ window.__ModuleLoader__.load({
                 onField: onEditorField,
                 onPreview: runPreview,
                 onSave: saveEditor,
+                panelRef: editorRef,
                 onCancel: () => {
                   setEditor(null)
                   setDiffState(null)
@@ -1474,7 +1935,7 @@ window.__ModuleLoader__.load({
                 },
               })
             : null,
-          diffState ? h(DiffPanel, { key: 'diff-panel', diffState }) : null,
+          diffState ? h(DiffPanel, { key: 'diff-panel', diffState, panelRef: diffRef }) : null,
           state.status === 'error'
             ? h(
                 'section',
@@ -1485,10 +1946,13 @@ window.__ModuleLoader__.load({
                   'button',
                   {
                     type: 'button',
-                    style: { ...styles.button, marginTop: 10 },
-                    onClick: () => setReloadKey((key) => key + 1),
+                    className: 'dsh-pc-btn dsh-pc-btn--primary',
+                    style: { ...styles.buttonPrimary, marginTop: 10 },
+                    disabled: controlsBusy,
+                    'aria-busy': busy === 'refresh' ? 'true' : undefined,
+                    onClick: refreshState,
                   },
-                  t('retry'),
+                  busyContent(busy === 'refresh', t('refreshing'), t('retry')),
                 ),
               )
             : null,
@@ -1509,9 +1973,14 @@ window.__ModuleLoader__.load({
                 {
                   key: `filter-${value || 'all'}`,
                   type: 'button',
+                  className: 'dsh-pc-chip',
                   style: { ...styles.chip, ...(typeFilter === value ? styles.chipActive : {}) },
+                  'aria-pressed': typeFilter === value ? 'true' : 'false',
                   onClick: () => setTypeFilter(value),
                 },
+                typeFilter === value
+                  ? h('span', { key: 'check', className: 'dsh-pc-chip-check', 'aria-hidden': 'true' }, '✓')
+                  : null,
                 value ? typeLabel(value) : t('all'),
               ),
             ),
@@ -1532,9 +2001,14 @@ window.__ModuleLoader__.load({
                     {
                       key: `module-${option.id || 'all'}`,
                       type: 'button',
+                      className: 'dsh-pc-chip',
                       style: { ...styles.chip, ...(moduleFilter === option.id ? styles.chipActive : {}) },
+                      'aria-pressed': moduleFilter === option.id ? 'true' : 'false',
                       onClick: () => setModuleFilter(option.id),
                     },
+                    moduleFilter === option.id
+                      ? h('span', { key: 'check', className: 'dsh-pc-chip-check', 'aria-hidden': 'true' }, '✓')
+                      : null,
                     option.label,
                   ),
                 ),
@@ -1557,8 +2031,14 @@ window.__ModuleLoader__.load({
                 {
                   key: entry.id,
                   style: styles.row,
+                  className: 'dsh-pc-row',
                   role: 'button',
                   tabIndex: 0,
+                  'aria-expanded': expandedPath === entry.path ? 'true' : 'false',
+                  'aria-busy':
+                    expandedPath === entry.path && bodies[entry.path] === undefined && !bodyError
+                      ? 'true'
+                      : undefined,
                   onClick: () => openEntry(entry),
                   onKeyDown: (event) => {
                     if (event.target !== event.currentTarget) return
@@ -1655,14 +2135,16 @@ window.__ModuleLoader__.load({
                         'button',
                         {
                           type: 'button',
+                          className: 'dsh-pc-btn dsh-pc-btn--small',
                           style: styles.buttonSmall,
-                          disabled: Boolean(busy),
+                          disabled: controlsBusy,
+                          'aria-busy': busy === `load:edit:${entry.id}` ? 'true' : undefined,
                           onClick: (event) => {
                             event.stopPropagation()
                             void startEdit(entry, 'edit')
                           },
                         },
-                        t('editEntry'),
+                        busyContent(busy === `load:edit:${entry.id}`, t('loading'), t('editEntry')),
                       )
                     : null,
                   entry.status !== 'superseded'
@@ -1670,14 +2152,16 @@ window.__ModuleLoader__.load({
                         'button',
                         {
                           type: 'button',
+                          className: 'dsh-pc-btn dsh-pc-btn--small',
                           style: styles.buttonSmall,
-                          disabled: Boolean(busy),
+                          disabled: controlsBusy,
+                          'aria-busy': busy === `load:supersede:${entry.id}` ? 'true' : undefined,
                           onClick: (event) => {
                             event.stopPropagation()
                             void startEdit(entry, 'supersede')
                           },
                         },
-                        t('supersede'),
+                        busyContent(busy === `load:supersede:${entry.id}`, t('loading'), t('supersede')),
                       )
                     : null,
                   entry.status !== 'rejected' && entry.status !== 'superseded'
@@ -1685,14 +2169,16 @@ window.__ModuleLoader__.load({
                         'button',
                         {
                           type: 'button',
+                          className: 'dsh-pc-btn dsh-pc-btn--small',
                           style: styles.buttonSmall,
-                          disabled: Boolean(busy),
+                          disabled: controlsBusy,
+                          'aria-busy': busy === `reject:${entry.id}` ? 'true' : undefined,
                           onClick: (event) => {
                             event.stopPropagation()
                             void quickAction('reject', entry)
                           },
                         },
-                        t('reject'),
+                        busyContent(busy === `reject:${entry.id}`, t('rejecting'), t('reject')),
                       )
                     : null,
                   entry.status === 'active'
@@ -1700,14 +2186,16 @@ window.__ModuleLoader__.load({
                         'button',
                         {
                           type: 'button',
+                          className: 'dsh-pc-btn dsh-pc-btn--small',
                           style: styles.buttonSmall,
-                          disabled: Boolean(busy),
+                          disabled: controlsBusy,
+                          'aria-busy': busy === `mark-stale:${entry.id}` ? 'true' : undefined,
                           onClick: (event) => {
                             event.stopPropagation()
                             void quickAction('mark-stale', entry)
                           },
                         },
-                        t('markStale'),
+                        busyContent(busy === `mark-stale:${entry.id}`, t('markingStale'), t('markStale')),
                       )
                     : null,
                   entry.status === 'rejected' || entry.status === 'proposed'
@@ -1715,14 +2203,16 @@ window.__ModuleLoader__.load({
                         'button',
                         {
                           type: 'button',
+                          className: 'dsh-pc-btn dsh-pc-btn--small',
                           style: styles.buttonSmall,
-                          disabled: Boolean(busy),
+                          disabled: controlsBusy,
+                          'aria-busy': busy === `restore:${entry.id}` ? 'true' : undefined,
                           onClick: (event) => {
                             event.stopPropagation()
                             void quickAction('restore', entry)
                           },
                         },
-                        t('restore'),
+                        busyContent(busy === `restore:${entry.id}`, t('restoring'), t('restore')),
                       )
                     : null,
                 ),
@@ -1773,7 +2263,12 @@ window.__ModuleLoader__.load({
                         ? h('span', { style: styles.errorText }, `${t('entryBodyError')} ${bodyError}`)
                         : bodies[entry.path] !== undefined
                           ? h('span', { style: styles.detailValue }, extractEntryBody(bodies[entry.path]))
-                          : t('loading'),
+                          : h(
+                              'span',
+                              { className: 'dsh-pc-inline-busy' },
+                              h('span', { className: 'dsh-pc-spinner', 'aria-hidden': 'true' }),
+                              t('loading'),
+                            ),
                     )
                   : null,
               ),
@@ -1788,6 +2283,28 @@ window.__ModuleLoader__.load({
             h('span', { style: { ...styles.mono, color: 'var(--dsw-alias-label-secondary)' } }, data && data.projectDir ? data.projectDir : ''),
             h('span', { style: { ...styles.muted, flex: '1 1 auto', textAlign: 'right' } }, t('clickHint')),
           ),
+          h(
+            'div',
+            { className: 'dsh-pc-toast-layer' },
+            actionError
+              ? h(Toast, {
+                  key: 'error-toast',
+                  kind: 'error',
+                  message: actionError,
+                  onDismiss: () => setActionError(''),
+                  dismissLabel: t('dismiss'),
+                })
+              : null,
+            notice
+              ? h(Toast, {
+                  key: 'success-toast',
+                  kind: 'success',
+                  message: notice,
+                  onDismiss: () => setNotice(''),
+                  dismissLabel: t('dismiss'),
+                })
+              : null,
+          ),
         )
       }
     }
@@ -1795,6 +2312,7 @@ window.__ModuleLoader__.load({
     return {
       inject: ['slots', 'locale'],
       apply(ctx) {
+        ensureFeedbackStyles()
         try {
           ctx.locale.register('dsh-project', 'en', EN)
           ctx.locale.register('dsh-project', 'zh', ZH)

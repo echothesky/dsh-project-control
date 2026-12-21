@@ -555,6 +555,14 @@ Contents:
   module, title/body Markdown, tags/scope lists, confidence, review/expiry
   timestamps and contract structured fields. Supersede creates a new record
   pointing at the old id and marks the old one superseded;
+- **Interaction feedback**: buttons, filter chips and entry rows expose hover,
+  pressed, keyboard focus-visible, disabled and busy states; chips use
+  `aria-pressed` with a check mark and rows use `aria-expanded`/`aria-busy`.
+  Async buttons show a spinner and action-specific label, reject duplicate
+  clicks and announce completion in a dismissible viewport-fixed toast
+  (`role=status` for success, `role=alert` for errors, staying until closed).
+  Opening the editor scrolls to it and focuses the title; preview/save reveal
+  the diff panel. Motion is reduced under `prefers-reduced-motion`;
 - **Search**: id/title/summary/tags/module/key/scope;
 - **Type filter**: all, decision, constraint, glossary, question, contract, note;
 - **Module filter**: all modules / one module;

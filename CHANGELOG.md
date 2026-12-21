@@ -2,7 +2,7 @@
 
 All notable changes to this project are documented here.
 
-## [Unreleased] — P1 memory deepening + P2 collaboration hardening
+## [Unreleased] — P1 memory deepening + P2 collaboration hardening + P3 Web feedback
 
 ### Added
 
@@ -109,6 +109,34 @@ All notable changes to this project are documented here.
   `worktreeAutoCleanupDays`; package compatibility declares verified
   Harness `0.3.0-rc.4` alongside `0.3.0-rc.3`.
 
+### Added — P3 Web interaction feedback
+
+- Injected interaction stylesheet (single idempotent `<style>` element) gives
+  every panel button, filter chip, entry row and toast close control visible
+  hover, pressed/active, `focus-visible` and disabled states, plus
+  `prefers-reduced-motion` handling. Uses existing DSH theme variables and
+  adds no dependencies or API changes.
+- Async controls now report feedback on the clicked control itself: spinner
+  and action-specific label for edit/supersede loading, reject, restore, mark
+  stale, refresh, re-export, preview and save, with `aria-busy="true"`.
+  A shared ref lock blocks duplicate submissions, conflicting writes are
+  disabled, and refresh/export busy labels stay in sync with loading state.
+- Viewport-fixed dismissible toasts replace top-of-page-only notices: localized
+  success messages (shown for 5 seconds, auto-dismissed and manually closable)
+  and persistent `role="alert"` errors. Refresh now reports completion and
+  cannot be re-entered while loading; quick actions without a response diff use
+  their own localized completion messages.
+- Filter chips expose `aria-pressed` with a stronger selected fill and check
+  mark; rows expose `aria-expanded`/`aria-busy`, show an inline spinner while
+  loading and clear their bodies after mutations. Opening/editing/superseding
+  scrolls the editor into view and focuses its title field; preview/save scroll
+  to and focus the diff panel.
+- New `test/client-feedback.test.mjs` loads the real client bundle in a minimal
+  VM + React-hooks harness with fake fetch/timers to verify injected CSS
+  contracts, chip/row ARIA and loading states, targeted busy labels, duplicate
+  click prevention, toast success/error lifetimes, refresh/re-export and
+  editor create/preview/save feedback. Total regression suite: 55 tests.
+
 ### Fixed
 
 - Audit resolves all supersede links against the full entry map before checking
@@ -134,6 +162,9 @@ All notable changes to this project are documented here.
   worktree dirty/live/force close, watcher invalidation/auto export, explicit
   skill provider without `.git`, ctx.fs routing/sandbox policy and
   ctx.subprocess literal argv/confinement.
+- P3 `test/client-feedback.test.mjs` (4 tests, 55 total) covers the Web panel
+  button/chip/row/toast feedback states and guards; README, Chinese README and
+  both usage guides describe the interaction feedback.
 
 ## [0.4.0] - 2026-12-18
 
