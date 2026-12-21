@@ -1,6 +1,6 @@
 # dsh-project-control 使用指南
 
-版本：0.2.0 · 适用于 DeepSeek Harness 0.1.7+ / 0.2.x（桌面版与 Web 版）
+版本：0.5.0 · 适用于 DeepSeek Harness 0.3.0-rc.3+（桌面版与 Web 版）
 相关文档：[README](../README.md) · [English guide](USAGE.md) · [设计说明](dsh-project-design.md) · [变更日志](../CHANGELOG.md)
 
 ---

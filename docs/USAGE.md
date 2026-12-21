@@ -1,6 +1,6 @@
 # dsh-project-control — User Guide
 
-Version 0.2.0 · DeepSeek Harness 0.1.7+ / 0.2.x (desktop and web)
+Version 0.5.0 · DeepSeek Harness 0.3.0-rc.3+ (desktop and web)
 See also: [README](../README.md) · [中文指南](USAGE.zh-CN.md) · [Design notes](dsh-project-design.md) · [Changelog](../CHANGELOG.md)
 
 ---

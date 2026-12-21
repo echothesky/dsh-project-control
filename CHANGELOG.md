@@ -2,7 +2,9 @@
 
 All notable changes to this project are documented here.
 
-## [Unreleased] — P1 memory deepening + P2 collaboration hardening + P3 Web feedback
+## [Unreleased]
+
+## [0.5.0] - 2026-12-21
 
 ### Added
 
