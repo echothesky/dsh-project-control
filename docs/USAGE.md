@@ -1,6 +1,6 @@
 # dsh-project-control — User Guide
 
-Version 0.5.0 · DeepSeek Harness 0.3.0-rc.3+ (desktop and web)
+Version 0.5.1 · DeepSeek Harness 0.3.0-rc.3+ (desktop and web)
 See also: [README](../README.md) · [中文指南](USAGE.zh-CN.md) · [Design notes](dsh-project-design.md) · [Changelog](../CHANGELOG.md)
 
 ---
@@ -998,8 +998,8 @@ forwards only validated fields to the shared mutation service.
 
 ### 14.3 Compatibility
 
-- Harness `^0.3.0-rc.3` (declared in `engines.dsh`; verified on `0.3.0-rc.3` and
-  `0.3.0-rc.4`);
+- Harness `^0.3.0-rc.3 || ^0.4.0-rc.1` (declared in `engines.dsh`; verified on
+  `0.3.0-rc.3`, `0.3.0-rc.4` and `0.4.0-rc.1`);
 - Node `^22.19.0 || >=24`;
 - Depends on Host-provided `@deepseek-ai/dsh-llm` and `@deepseek-ai/dsh-tools`
   (peerDependencies).

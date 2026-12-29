@@ -1,6 +1,6 @@
 # dsh-project-control 使用指南
 
-版本：0.5.0 · 适用于 DeepSeek Harness 0.3.0-rc.3+（桌面版与 Web 版）
+版本：0.5.1 · 适用于 DeepSeek Harness 0.3.0-rc.3+（桌面版与 Web 版）
 相关文档：[README](../README.md) · [English guide](USAGE.md) · [设计说明](dsh-project-design.md) · [变更日志](../CHANGELOG.md)
 
 ---
@@ -847,7 +847,7 @@ confidence: 0.9
 
 ### 14.3 兼容性
 
-- Harness `^0.3.0-rc.3`（声明于 `engines.dsh`，已在 `0.3.0-rc.3` 与 `0.3.0-rc.4` 验证）；
+- Harness `^0.3.0-rc.3 || ^0.4.0-rc.1`（声明于 `engines.dsh`，已在 `0.3.0-rc.3`、`0.3.0-rc.4` 与 `0.4.0-rc.1` 验证）；
 - Node `^22.19.0 || >=24`；
 - 依赖 Host 提供的 `@deepseek-ai/dsh-llm`、`@deepseek-ai/dsh-tools`（peerDependencies）。
 

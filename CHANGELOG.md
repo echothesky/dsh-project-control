@@ -4,6 +4,19 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+### Fixed
+
+- Restore loading on DeepSeek Harness `0.4.0-rc.1`. The `0.5.0` manifest
+  declared `engines.dsh: "^0.3.0-rc.3"`, whose 0.3 line excludes the 0.4
+  release, so DSH rejected the whole bundle with `incompatible-version` before
+  any Host row or Client tab could mount. `engines.dsh` and the DSH peer
+  dependency ranges now accept `^0.3.0-rc.3 || ^0.4.0-rc.1`, and
+  `dsh.compatibility.dshReleases` records `0.4.0-rc.1` as verified.
+- Add `test/compatibility.test.mjs` to lock the manifest's supported DSH
+  versions, peer ranges and verified release map. The upgrade guide audit found
+  no runtime Host or Client API migration needed for this plugin on
+  `0.4.0-rc.1`; live reload and capability checks are recorded in the handoff.
+
 ## [0.5.0] - 2026-12-21
 
 ### Added
