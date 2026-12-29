@@ -4,6 +4,8 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+## [0.5.1] - 2026-12-29
+
 ### Fixed
 
 - Restore loading on DeepSeek Harness `0.4.0-rc.1`. The `0.5.0` manifest
